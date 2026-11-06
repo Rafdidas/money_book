@@ -87,7 +87,11 @@ export const changePassword = async ({
 }) => {
   await reauthenticate(email, currentPassword, "현재 비밀번호가 올바르지 않습니다.");
 
-  const { error } = await supabase.auth.updateUser({ password: newPassword });
+  // 서버에 "현재 비밀번호 요구" 설정이 켜져 있으면 이 값으로 강제된다.
+  const { error } = await supabase.auth.updateUser({
+    password: newPassword,
+    current_password: currentPassword,
+  });
 
   if (error) {
     throw new Error("비밀번호를 변경하지 못했습니다. 잠시 후 다시 시도해주세요.");
@@ -104,18 +108,18 @@ export const changePassword = async ({
   }
 };
 
-export const deleteAccount = async ({
-  email,
-  password,
-}: {
-  email: string;
-  password: string;
-}) => {
-  await reauthenticate(email, password, "비밀번호가 올바르지 않습니다.");
+export const deleteAccount = async ({ password }: { password: string }) => {
+  // 비밀번호 확인은 서버가 한다. 삭제 대상 id와 이메일도 서버가 세션에서 직접
+  // 확인하므로 본문에는 비밀번호만 담는다.
+  const response = await fetch("/api/account/delete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password }),
+  });
 
-  // 클라이언트는 자기 계정을 지울 수 없다. 삭제 대상 id는 서버가 세션에서
-  // 직접 확인하므로 본문을 보내지 않는다.
-  const response = await fetch("/api/account/delete", { method: "POST" });
+  if (response.status === 403) {
+    throw new Error("비밀번호가 올바르지 않습니다.");
+  }
 
   if (!response.ok) {
     throw new Error("탈퇴 처리에 실패했습니다. 잠시 후 다시 시도해주세요.");

@@ -119,7 +119,10 @@ describe("account api", () => {
       email: "hong@example.com",
       password: "password123",
     });
-    expect(updateUser).toHaveBeenCalledWith({ password: "newpass123" });
+    expect(updateUser).toHaveBeenCalledWith({
+      password: "newpass123",
+      current_password: "password123",
+    });
     expect(signOut).toHaveBeenCalledWith({ scope: "others" });
     expect(result).toEqual({ otherSessionsRevoked: true });
   });
@@ -136,38 +139,43 @@ describe("account api", () => {
     expect(result).toEqual({ otherSessionsRevoked: false });
   });
 
-  it("does not call the delete route when the password is wrong", async () => {
-    signInWithPassword.mockResolvedValue({ error: { message: "Invalid login credentials" } });
-    const fetchMock = vi.fn();
-    vi.stubGlobal("fetch", fetchMock);
-
-    await expect(
-      deleteAccount({ email: "hong@example.com", password: "wrongpass1" }),
-    ).rejects.toThrow("비밀번호가 올바르지 않습니다.");
-    expect(fetchMock).not.toHaveBeenCalled();
-
-    vi.unstubAllGlobals();
-  });
-
-  it("posts to the delete route and signs out", async () => {
+  it("sends the password to the delete route so the server can verify it", async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true });
     vi.stubGlobal("fetch", fetchMock);
 
-    await deleteAccount({ email: "hong@example.com", password: "password123" });
+    await deleteAccount({ password: "password123" });
 
-    expect(fetchMock).toHaveBeenCalledWith("/api/account/delete", { method: "POST" });
+    expect(fetchMock).toHaveBeenCalledWith("/api/account/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "password123" }),
+    });
+    // 확인은 서버가 한다. 브라우저에서 따로 재로그인하지 않는다.
+    expect(signInWithPassword).not.toHaveBeenCalled();
     expect(signOut).toHaveBeenCalledWith();
 
     vi.unstubAllGlobals();
   });
 
-  it("throws when the delete route rejects", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: false });
+  it("reports a wrong password and keeps the session", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 403 });
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(
-      deleteAccount({ email: "hong@example.com", password: "password123" }),
-    ).rejects.toThrow("탈퇴 처리에 실패했습니다. 잠시 후 다시 시도해주세요.");
+    await expect(deleteAccount({ password: "wrongpass1" })).rejects.toThrow(
+      "비밀번호가 올바르지 않습니다.",
+    );
+    expect(signOut).not.toHaveBeenCalled();
+
+    vi.unstubAllGlobals();
+  });
+
+  it("throws when the delete route fails for another reason", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 500 });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(deleteAccount({ password: "password123" })).rejects.toThrow(
+      "탈퇴 처리에 실패했습니다. 잠시 후 다시 시도해주세요.",
+    );
 
     vi.unstubAllGlobals();
   });

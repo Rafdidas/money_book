@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { TextInput } from "@/components/ui/FormControl";
 
-export default function WithdrawCard({ email }: { email: string }) {
+export default function WithdrawCard() {
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
   const [password, setPassword] = useState("");
@@ -27,7 +27,7 @@ export default function WithdrawCard({ email }: { email: string }) {
       setError("");
       setIsSubmitting(true);
 
-      await deleteAccount({ email, password });
+      await deleteAccount({ password });
 
       // 성공 후에는 isSubmitting을 되돌리지 않는다. router.replace가 실제로
       // 반영되기 전에 버튼이 다시 활성화되면, 이미 삭제된 계정으로 중복 제출이

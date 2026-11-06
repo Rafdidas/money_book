@@ -2,10 +2,13 @@ import { NextResponse } from "next/server";
 
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
+import { verifyPassword } from "@/lib/supabase/verify-password";
 
 export const runtime = "nodejs";
 
-export async function POST() {
+const MAX_PASSWORD_LENGTH = 1024;
+
+export async function POST(request: Request) {
   const supabase = await createClient();
 
   const {
@@ -14,9 +17,24 @@ export async function POST() {
   } = await supabase.auth.getUser();
 
   // 삭제 대상은 반드시 서버가 세션에서 확인한 사용자여야 한다.
-  // 본문으로 id를 받으면 남의 계정을 지울 수 있으므로 본문을 아예 읽지 않는다.
+  // 본문에서는 비밀번호만 읽는다. id나 이메일을 받으면 남의 계정을 지우거나
+  // 확인 대상을 바꿀 수 있다.
   if (error || !user) {
     return NextResponse.json({ error: "로그인이 필요합니다." }, { status: 401 });
+  }
+
+  const body: unknown = await request.json().catch(() => null);
+  const password =
+    typeof body === "object" && body !== null && "password" in body ? body.password : null;
+
+  if (typeof password !== "string" || !password || password.length > MAX_PASSWORD_LENGTH) {
+    return NextResponse.json({ error: "비밀번호를 입력해주세요." }, { status: 400 });
+  }
+
+  // 화면의 비밀번호 확인은 우회할 수 있으므로 서버가 세션 사용자의 이메일로 다시 확인한다.
+  // 세션 쿠키만 가진 사람이 비밀번호 없이 계정을 지우지 못하게 하려는 단계다.
+  if (!user.email || !(await verifyPassword(user.email, password))) {
+    return NextResponse.json({ error: "비밀번호가 올바르지 않습니다." }, { status: 403 });
   }
 
   const service = createServiceClient();

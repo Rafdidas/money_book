@@ -18,14 +18,14 @@ describe("WithdrawCard", () => {
   });
 
   it("keeps the confirmation form hidden until the card is opened", () => {
-    render(<WithdrawCard email="hong@example.com" />);
+    render(<WithdrawCard />);
 
     expect(screen.queryByLabelText("비밀번호")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "회원 탈퇴" })).toBeInTheDocument();
   });
 
   it("lists what will be deleted once opened", () => {
-    render(<WithdrawCard email="hong@example.com" />);
+    render(<WithdrawCard />);
 
     fireEvent.click(screen.getByRole("button", { name: "회원 탈퇴" }));
 
@@ -35,7 +35,7 @@ describe("WithdrawCard", () => {
   });
 
   it("does not delete without a password", () => {
-    render(<WithdrawCard email="hong@example.com" />);
+    render(<WithdrawCard />);
 
     fireEvent.click(screen.getByRole("button", { name: "회원 탈퇴" }));
     fireEvent.click(screen.getByRole("button", { name: "탈퇴하기" }));
@@ -46,7 +46,7 @@ describe("WithdrawCard", () => {
 
   it("surfaces a wrong password", async () => {
     deleteAccount.mockRejectedValue(new Error("비밀번호가 올바르지 않습니다."));
-    render(<WithdrawCard email="hong@example.com" />);
+    render(<WithdrawCard />);
 
     fireEvent.click(screen.getByRole("button", { name: "회원 탈퇴" }));
     fireEvent.change(screen.getByLabelText("비밀번호"), { target: { value: "wrongpass1" } });
@@ -57,17 +57,14 @@ describe("WithdrawCard", () => {
   });
 
   it("deletes the account and leaves for the landing page", async () => {
-    render(<WithdrawCard email="hong@example.com" />);
+    render(<WithdrawCard />);
 
     fireEvent.click(screen.getByRole("button", { name: "회원 탈퇴" }));
     fireEvent.change(screen.getByLabelText("비밀번호"), { target: { value: "password123" } });
     fireEvent.click(screen.getByRole("button", { name: "탈퇴하기" }));
 
     await waitFor(() => {
-      expect(deleteAccount).toHaveBeenCalledWith({
-        email: "hong@example.com",
-        password: "password123",
-      });
+      expect(deleteAccount).toHaveBeenCalledWith({ password: "password123" });
     });
     expect(replace).toHaveBeenCalledWith("/");
   });
@@ -75,7 +72,7 @@ describe("WithdrawCard", () => {
   it("keeps the submit button disabled after a successful delete instead of re-enabling it", async () => {
     // 성공 이후 router.replace가 실제로 반영되기 전에 버튼이 다시 활성화되면,
     // 이미 삭제된 계정으로 중복 제출이 발생할 수 있다.
-    render(<WithdrawCard email="hong@example.com" />);
+    render(<WithdrawCard />);
 
     fireEvent.click(screen.getByRole("button", { name: "회원 탈퇴" }));
     fireEvent.change(screen.getByLabelText("비밀번호"), { target: { value: "password123" } });
@@ -91,7 +88,7 @@ describe("WithdrawCard", () => {
   it("shows only a plain toggle when collapsed, and the card heading once opened", () => {
     // 접힌 상태에서는 카드 제목까지 보이면 비밀번호 변경과 같은 무게로 읽힌다.
     // 평생 한 번 쓸까 말까 한 기능이라 접힌 동안에는 버튼 하나만 남긴다.
-    render(<WithdrawCard email="hong@example.com" />);
+    render(<WithdrawCard />);
 
     expect(screen.queryByRole("heading", { name: "회원 탈퇴" })).not.toBeInTheDocument();
     expect(screen.queryByText("계정과 기록을 모두 삭제합니다.")).not.toBeInTheDocument();

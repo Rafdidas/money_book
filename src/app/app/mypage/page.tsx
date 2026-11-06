@@ -114,7 +114,7 @@ export default function MyPage() {
                     />
                   </Card>
                 </div>
-                <WithdrawCard email={overview.email} />
+                <WithdrawCard />
               </>
             ) : null}
           </div>
