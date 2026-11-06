@@ -23,4 +23,13 @@ describe("security headers", () => {
     expect(policy).toContain("'wasm-unsafe-eval'");
     expect(policy).not.toContain("'unsafe-eval'");
   });
+
+  it("tells browsers to use HTTPS only, so a first plain-HTTP request cannot expose the session cookie", async () => {
+    const headers = await nextConfig.headers?.();
+    const hsts = headers?.[0]?.headers.find(
+      (header) => header.key === "Strict-Transport-Security",
+    )?.value;
+
+    expect(hsts).toMatch(/max-age=\d{7,}/);
+  });
 });

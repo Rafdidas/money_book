@@ -8,12 +8,18 @@ vi.mock("@supabase/ssr", () => ({
 import { createClient } from "./client";
 
 describe("createClient", () => {
-  it("keeps Supabase SSR's cookie storage for server-protected routes", () => {
+  it("keeps Supabase SSR's cookie storage, with the lifetime following the login choice", () => {
     createClient();
 
     expect(createBrowserClient).toHaveBeenLastCalledWith(
       undefined,
       undefined,
+      expect.objectContaining({
+        cookies: expect.objectContaining({
+          getAll: expect.any(Function),
+          setAll: expect.any(Function),
+        }),
+      }),
     );
   });
 });

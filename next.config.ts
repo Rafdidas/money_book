@@ -21,6 +21,9 @@ const nextConfig: NextConfig = {
       {
         source: "/:path*",
         headers: [
+          // 브라우저가 이 사이트를 HTTPS로만 쓰게 한다. 첫 평문 HTTP 요청에 세션 쿠키가
+          // 실리는 일을 막는다. includeSubDomains와 preload는 하위 도메인 영향을 확인한 뒤 정한다.
+          { key: "Strict-Transport-Security", value: "max-age=31536000" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           {
             key: "Referrer-Policy",
