@@ -1,3 +1,53 @@
+# 2026-11-06 보안 감사: 세션 쿠키 Secure와 HSTS
+
+**변경:** 세션 쿠키에 `Secure`가 없고 앱이 HSTS를 설정하지 않던 문제를 고쳤습니다(보안 감사 NV-7). `next.config.ts`에 `Strict-Transport-Security: max-age=31536000`을 추가했습니다(`includeSubDomains`와 `preload`는 하위 도메인 영향을 확인한 뒤 정하도록 일부러 뺐습니다). `src/lib/supabase/cookie-security.ts`의 `withSecureFlag`로 브라우저는 `https:`일 때, 프록시와 서버 클라이언트는 `NODE_ENV === "production"`일 때 인증 쿠키와 로그인 유지 쿠키에 `Secure`를 붙입니다. 로컬 개발(http)은 그대로입니다.
+
+**검증:** `cookie-security`, `browser-cookies-https` 테스트 신규와 `next.config`, 프록시, 서버 쿠키 테스트 추가(먼저 실패 확인). `npx eslint src next.config.ts` 통과, 단위 테스트 291 통과(`.claude/**`·e2e 제외), `npm run build` 통과.
+
+**남은 일:** 배포 후 운영에서 `sb-*-auth-token` 쿠키의 Secure 표시와 응답 헤더의 Strict-Transport-Security를 확인. HSTS는 브라우저가 1년간 기억하므로 `monibuk.com`을 http로 쓰는 곳이 없는지 확인. Vercel이 이미 HSTS를 보낸다면 헤더가 중복되지 않는지 확인. 나머지 미확정 5건.
+
+# 2026-11-06 보안 감사: 로그인 유지 옵션이 쿠키 수명을 정하도록 복구
+
+**변경:** 로그인 유지를 꺼도 세션 쿠키가 400일 유지되던 문제를 고쳤습니다(보안 감사 NV-6). "로그인 유지" 선택을 `money-book-remember-login` 쿠키로 남기고(`auth-storage.ts`), 선택하지 않았다면 인증 쿠키에서 `maxAge`/`expires`를 빼 브라우저 세션 쿠키로 씁니다(`login-lifetime.ts`). 브라우저(`browser-cookies.ts`, `client.ts`), 프록시(`proxy.ts`), 서버 클라이언트(`server.ts`)가 모두 같은 규칙으로 쿠키를 씁니다. 프록시가 토큰 갱신 때 400일 쿠키로 되돌리지 않게 하려는 것입니다. 쓰지 않던 `authStorage`와 레거시 정리 코드는 지웠습니다. 새 의존성은 없고 `@supabase/ssr`가 내보내는 쿠키 함수를 씁니다.
+
+**동작 변화:** 로그인 유지를 켜지 않은 기존 사용자는 다음 토큰 갱신부터 세션 쿠키가 되어, 브라우저를 닫으면 다시 로그인해야 합니다. 의도한 동작입니다.
+
+**검증:** `login-lifetime`, `browser-cookies`, `auth-storage`, `server` 테스트 신규와 프록시·client 테스트 갱신(`server.test.ts`는 구현과 함께 작성). `npx eslint src` 통과, 단위 테스트 283 통과(`.claude/**`·e2e 제외), `npm run build` 통과. `npx tsc --noEmit`은 이번 변경과 무관한 `login/page.test.tsx`, `demo.test.ts` 타입 오류가 있습니다.
+
+**남은 일:** 브라우저에서 실제 확인 필요. 로그인 유지를 끄고 로그인 후 개발자 도구에서 `sb-*-auth-token` 쿠키 만료가 "세션"인지, 켜면 약 400일인지 확인. 브라우저를 완전히 닫았다 열어 `/app` 접근. 토큰 갱신 후에도 유지되는지. 나머지 미확정 6건.
+
+# 2026-11-06 보안 감사: 주가 조회 제한 한도를 DB에 고정
+
+**변경:** 로그인 사용자가 `take_stock_quote_rate_limit(max_requests, window_seconds)`를 직접 호출해 `window_seconds <= 0`으로 카운터를 초기화할 수 있던 문제를 막았습니다(보안 감사 NV-5). 새 마이그레이션 `20261106000000_fix_stock_quote_rate_limit_fixed_policy.sql`이 한도(30회/60초)를 함수 안에 고정한 인자 없는 `take_stock_quote_rate_limit()`를 만들고, 옛 두 인자 함수는 값을 무시하고 새 함수를 부르는 래퍼로 남겼습니다(앱 배포보다 마이그레이션이 먼저 적용돼도 이전 라우트가 안 깨지도록). 두 함수 모두 `anon` 실행 권한을 회수했습니다. `/api/stocks/quotes`는 이제 인자 없이 RPC를 호출합니다.
+
+**검증:** 라우트 테스트 1개와 마이그레이션 SQL 텍스트 테스트 `rate-limit-migration.test.ts` 신규(먼저 실패 확인). `npx eslint src` 통과, 단위 테스트 268 통과(`.claude/**`·e2e 제외), `npm run build` 통과. **SQL은 실행하지 못했고 DB에 적용하지도 않았습니다.**
+
+**남은 일:** 마이그레이션을 비운영 DB에서 먼저 적용해 `select * from take_stock_quote_rate_limit()` 31번째 호출이 막히는지, `rpc(take_stock_quote_rate_limit, {max_requests: 30, window_seconds: 0})`로도 초기화되지 않는지 확인. 새 라우트 배포 후 두 인자 래퍼를 삭제하는 후속 마이그레이션. 나머지 미확정 7건.
+
+# 2026-11-06 보안 감사: 탈퇴 비밀번호 서버 재검증
+
+**변경:** `POST /api/account/delete`가 본문의 `{ password }`를 받아, 서버가 세션 사용자의 이메일로 비밀번호를 다시 확인한 뒤에만 삭제합니다(보안 감사 NV-4). 확인은 세션을 저장하지 않는 일회용 클라이언트(`src/lib/supabase/verify-password.ts`)로 하고, 본문의 id·이메일은 무시합니다. 본문이 없거나 비밀번호가 비면 400, 틀리면 403입니다. 클라이언트 `deleteAccount`는 브라우저 재로그인을 없애고 비밀번호만 보내며, `WithdrawCard`의 `email` prop을 제거했습니다. `changePassword`는 `current_password`를 함께 보내 서버의 "현재 비밀번호 요구" 설정이 켜져 있으면 강제되게 했습니다.
+
+**검증:** 라우트 테스트를 새 계약으로 다시 쓰고 `verify-password.test.ts`를 신규 추가(먼저 실패 확인). `npx eslint src` 통과, 단위 테스트 263 통과(`.claude/**`·e2e 제외), `npm run build` 통과. `npx tsc --noEmit`은 이번 변경과 무관한 `auth/login/page.test.tsx`의 타입 오류 2건이 있습니다.
+
+**남은 일:** 로컬 Supabase로 실제 탈퇴(틀린 비밀번호 403, 맞는 비밀번호 삭제) 확인. 비밀번호 변경은 Supabase 대시보드의 Secure password change / 현재 비밀번호 요구 설정을 켜야 서버에서 강제됩니다. 나머지 미확정 8건.
+
+# 2026-11-06 보안 감사: 재설정 페이지 복구 증거 요구
+
+**변경:** 재설정 페이지가 기존 세션만으로 비밀번호 폼을 열던 문제(보안 감사 NV-3)를 고쳤습니다. `src/lib/supabase/recovery.ts`가 클라이언트 생성 직후 `PASSWORD_RECOVERY` 이벤트를 구독해 기록하고(`client.ts`에서 연결), 페이지는 이 방문에서 코드 교환이 성공했거나 이 신호가 있을 때만 폼을 엽니다. 링크 없이 직접 열거나 잘못된 code로 열면 만료 화면이 나옵니다. 비밀번호 변경 성공 시 신호를 지웁니다.
+
+**검증:** `recovery.test.ts` 신규와 reset-password 테스트 4개 추가(먼저 실패 확인). `npx eslint src` 통과, 단위 테스트 255 통과(`.claude/**`·e2e 제외), `npm run build` 통과.
+
+**남은 일:** 로컬 Supabase로 정상 재설정 링크가 실제로 폼을 여는지 확인(SDK가 코드를 먼저 소비하는 경로 포함). 이벤트가 늦게 오면 정상 사용자가 만료 화면을 볼 수 있으니 확인 필요. 나머지 미확정 9건.
+
+# 2026-11-06 보안 감사: URL 해시 토큰 세션 제거
+
+**변경:** `consumeAuthHashSession`을 없애고 `discardAuthHash`(주소창에서 토큰만 제거, 세션 미생성)로 바꿨습니다. 호출처 `auth/callback`, `auth/reset-password`, `providers`에서 해시 토큰을 `setSession`에 넘기지 않습니다. 클라이언트는 PKCE로 고정되어 정상 링크는 `?code`로 도착합니다. 조작된 링크로 방문자가 공격자 계정에 로그인되는 문제(보안 감사 NV-1)를 막습니다.
+
+**검증:** `auth-url.test.ts`, `auth/callback/page.test.tsx` 신규(먼저 실패 확인), 기존 reset-password·providers 테스트 갱신. `npx eslint src` 통과, 단위 테스트 246 통과(`.claude/**`·e2e 제외), `npm run build` 통과. `npm run lint`와 `npm test`는 미추적 스킬 파일(`.claude/skills`)의 `.cjs`가 걸려 실패하며 이번 변경과 무관합니다.
+
+**남은 일:** 로컬 Supabase로 해시 링크가 세션을 바꾸지 않는지 실제 확인, 운영 메일 템플릿 링크가 `?code` 형식인지 대시보드 확인, 나머지 미확정 10건.
+
 # 2026-09-21 2차+3차 공통 UI 통합 정리 (Task 7 최종)
 
 **변경:** 공통 컴포넌트(`src/components/ui`: Button, Card, Badge, Tabs, TextInput/Select/DateField 등)와 컨트롤 높이 토큰(24/32/40/48, `_control-tokens.scss`)을 대시보드·분석·투자·문의·마이페이지·CategoryManager·알림 다이얼로그·공개 CTA·오류 화면에 적용. 레거시 `_input.scss`(`.form-input`, 참조 0)와 죽은 className(`button--negative`, `button--outline`) 삭제.
