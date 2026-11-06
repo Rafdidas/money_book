@@ -6,8 +6,6 @@ export const runtime = "nodejs";
 const MAX_QUOTE_SYMBOLS = 20;
 const QUOTE_FETCH_CONCURRENCY = 5;
 const QUOTE_CACHE_TTL = 1000 * 60 * 60 * 6;
-const RATE_LIMIT_WINDOW_SECONDS = 60;
-const MAX_REQUESTS_PER_USER = 30;
 
 type QuoteCacheEntry = {
   quote: StockQuote;
@@ -63,12 +61,10 @@ export async function POST(request: Request) {
       );
     }
 
+    // 한도(분당 30회)는 DB 함수에 고정되어 있다. 호출자가 값을 정하면 사용자가 RPC를
+    // 직접 불러 카운터를 초기화할 수 있으므로 인자를 보내지 않는다.
     const { data: rateLimitRows, error: rateLimitError } = await supabase.rpc(
       "take_stock_quote_rate_limit",
-      {
-        max_requests: MAX_REQUESTS_PER_USER,
-        window_seconds: RATE_LIMIT_WINDOW_SECONDS,
-      },
     );
 
     if (rateLimitError) {
