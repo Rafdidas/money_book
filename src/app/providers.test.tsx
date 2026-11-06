@@ -2,13 +2,13 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
-  consumeAuthHashSession,
+  discardAuthHash,
   getUser,
   getCurrentUserLegalConsent,
   isDemoModeEnabled,
   replace,
 } = vi.hoisted(() => ({
-  consumeAuthHashSession: vi.fn(),
+  discardAuthHash: vi.fn(),
   getUser: vi.fn(),
   getCurrentUserLegalConsent: vi.fn(),
   isDemoModeEnabled: vi.fn(),
@@ -18,7 +18,7 @@ const {
 vi.mock("@/lib/demo", () => ({ isDemoModeEnabled }));
 vi.mock("@/lib/supabase/client", () => ({ supabase: { auth: { getUser } } }));
 vi.mock("@/lib/api/legalConsent", () => ({ getCurrentUserLegalConsent }));
-vi.mock("@/lib/supabase/auth-url", () => ({ consumeAuthHashSession }));
+vi.mock("@/lib/supabase/auth-url", () => ({ discardAuthHash }));
 vi.mock("@lottiefiles/dotlottie-react", () => ({ setWasmUrl: vi.fn() }));
 vi.mock("@/components/app-alert/AppAlertProvider", () => ({ default: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock("@/components/common/ThemeProvider", () => ({ default: ({ children }: { children: React.ReactNode }) => children }));
@@ -55,7 +55,7 @@ function GlobalToastTrigger() {
 describe("getAuthenticatedDestination", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    consumeAuthHashSession.mockResolvedValue(undefined);
+    discardAuthHash.mockReturnValue(false);
     isDemoModeEnabled.mockReturnValue(false);
     getUser.mockResolvedValue({ data: { user: null } });
     process.env.NEXT_PUBLIC_LEGAL_CONSENT_GATE = "true";

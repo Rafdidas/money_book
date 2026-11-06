@@ -13,8 +13,9 @@ import {
   getPasswordError,
 } from "@/lib/auth/password";
 import { disableDemoMode } from "@/lib/demo";
-import { consumeAuthHashSession } from "@/lib/supabase/auth-url";
+import { discardAuthHash } from "@/lib/supabase/auth-url";
 import { supabase } from "@/lib/supabase/client";
+import { clearPasswordRecovery, hasPasswordRecovery } from "@/lib/supabase/recovery";
 
 type RecoveryStatus = "verifying" | "ready" | "expired" | "done";
 
@@ -66,38 +67,45 @@ function ResetPasswordContent() {
   useEffect(() => {
     let isCancelled = false;
 
-    // 링크는 해시(#access_token)로도, 쿼리(?code)로도 도착할 수 있고,
-    // detectSessionInUrl이 켜져 있어 SDK가 이미 소비했을 수도 있다.
-    // 그래서 각 호출의 성공 여부가 아니라 최종 세션 존재 여부로 판단한다.
+    // 링크는 쿼리(?code)로 도착하며, detectSessionInUrl이 켜져 있어 SDK가 이미
+    // 소비했을 수도 있다. 세션이 있다는 사실만으로는 복구 링크를 열었다는 증거가
+    // 아니므로(로그인된 브라우저에서 주소를 직접 열 수도 있다), 이 방문에서 코드
+    // 교환이 성공했거나 SDK의 PASSWORD_RECOVERY 신호가 있을 때만 폼을 연다.
+    // 해시 토큰은 세션으로 쓰지 않고 주소창에서만 지운다.
     const establishSession = async () => {
       try {
+        let exchanged = false;
+
         if (initialCode) {
           try {
-            await supabase.auth.exchangeCodeForSession(initialCode);
+            const { error } = await supabase.auth.exchangeCodeForSession(initialCode);
+            exchanged = !error;
           } catch {
-            // 이미 소비된 코드일 수 있다. 아래 getSession으로 판단한다.
+            // 이미 소비된 코드일 수 있다. 아래 복구 신호로 판단한다.
           }
         } else {
-          try {
-            await consumeAuthHashSession();
-          } catch {
-            // 만료되었거나 이미 사용된 링크. 아래 getSession으로 판단한다.
-          }
+          discardAuthHash();
         }
 
         const {
           data: { session },
         } = await supabase.auth.getSession();
 
+        // SDK는 세션 저장 직후 setTimeout으로 PASSWORD_RECOVERY를 보낸다. 한 틱 양보해
+        // 그 신호가 기록된 뒤에 확인한다.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
         if (isCancelled) {
           return;
         }
+
+        const recovered = Boolean(session) && (exchanged || hasPasswordRecovery());
 
         // 완료(done) 상태는 종단 상태다. 세션 재확인 결과로 덮어써서는 안 된다.
         // 참고: initialCode가 useState 초기값으로 고정되어 있어 이 이펙트는 마운트 시
         // 한 번만 실행되므로 현재 의존성 배열로는 이 가드가 실제로 발동하지 않는다.
         // 향후 의존성이 늘어나 이펙트가 재실행되는 상황에 대비한 방어적 코드다.
-        setStatus((prev) => (prev === "done" ? prev : session ? "ready" : "expired"));
+        setStatus((prev) => (prev === "done" ? prev : recovered ? "ready" : "expired"));
       } catch {
         // getSession 자체가 실패해도 사용자를 스피너에 가둬서는 안 된다.
         if (isCancelled) {
@@ -174,6 +182,7 @@ function ResetPasswordContent() {
       setPassword("");
       setConfirmPassword("");
       setOtherSessionsRevoked(revoked);
+      clearPasswordRecovery();
       setStatus("done");
     } catch (err) {
       if (isAuthSessionMissingError(err)) {

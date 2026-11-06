@@ -8,8 +8,10 @@ const {
   updateUser,
   signOut,
   exchangeCodeForSession,
-  consumeAuthHashSession,
+  discardAuthHash,
   disableDemoMode,
+  hasPasswordRecovery,
+  clearPasswordRecovery,
   mockSearchParams,
 } = vi.hoisted(() => ({
   replace: vi.fn(),
@@ -17,8 +19,10 @@ const {
   updateUser: vi.fn(),
   signOut: vi.fn(),
   exchangeCodeForSession: vi.fn(),
-  consumeAuthHashSession: vi.fn(),
+  discardAuthHash: vi.fn(),
   disableDemoMode: vi.fn(),
+  hasPasswordRecovery: vi.fn(),
+  clearPasswordRecovery: vi.fn(),
   mockSearchParams: { current: new URLSearchParams("") },
 }));
 
@@ -28,7 +32,8 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => mockSearchParams.current,
 }));
 vi.mock("@/lib/demo", () => ({ disableDemoMode }));
-vi.mock("@/lib/supabase/auth-url", () => ({ consumeAuthHashSession }));
+vi.mock("@/lib/supabase/auth-url", () => ({ discardAuthHash }));
+vi.mock("@/lib/supabase/recovery", () => ({ hasPasswordRecovery, clearPasswordRecovery }));
 vi.mock("@/lib/supabase/client", () => ({
   supabase: { auth: { getSession, updateUser, signOut, exchangeCodeForSession } },
 }));
@@ -47,7 +52,9 @@ describe("ResetPasswordPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockSearchParams.current = new URLSearchParams("");
-    consumeAuthHashSession.mockResolvedValue(false);
+    discardAuthHash.mockReturnValue(false);
+    // 기본값은 복구 링크를 이 방문에서 연 상태다. 아닌 경우는 각 테스트가 덮어쓴다.
+    hasPasswordRecovery.mockReturnValue(true);
     updateUser.mockResolvedValue({ error: null });
     signOut.mockResolvedValue({ error: null });
   });
@@ -63,13 +70,14 @@ describe("ResetPasswordPage", () => {
     );
   });
 
-  it("shows the expired notice when consuming the hash throws", async () => {
-    // 이미 사용된 링크는 setSession이 예외를 던진다.
-    consumeAuthHashSession.mockRejectedValue(new Error("invalid token"));
+  it("treats a hash-token link as expired and never turns it into a session", async () => {
+    // 해시 토큰은 이 브라우저가 시작한 흐름이 아니므로 세션으로 쓰지 않는다.
+    discardAuthHash.mockReturnValue(true);
     withoutSession();
     render(<ResetPasswordPage />);
 
     expect(await screen.findByText("링크가 만료되었어요")).toBeInTheDocument();
+    expect(discardAuthHash).toHaveBeenCalled();
   });
 
   it("shows the form when the SDK already consumed the link", async () => {
@@ -81,15 +89,45 @@ describe("ResetPasswordPage", () => {
     expect(await screen.findByLabelText("새 비밀번호")).toBeInTheDocument();
   });
 
-  it("shows the form when consuming the hash throws but a session already exists", async () => {
-    // 해시 소비 호출의 성공 여부가 아니라 최종 세션 존재 여부로 판단해야 한다.
-    // consumeAuthHashSession이 실패해도 세션이 있으면 만료로 오판하면 안 된다.
-    consumeAuthHashSession.mockRejectedValue(new Error("invalid token"));
+  it("does not open the form for an existing session without recovery evidence", async () => {
+    // 로그인된 브라우저에서 링크 없이 주소를 직접 열어도 비밀번호 폼이 열리면 안 된다.
+    hasPasswordRecovery.mockReturnValue(false);
+    withSession();
+    render(<ResetPasswordPage />);
+
+    expect(await screen.findByText("링크가 만료되었어요")).toBeInTheDocument();
+    expect(screen.queryByLabelText("새 비밀번호")).not.toBeInTheDocument();
+  });
+
+  it("does not open the form when the code fails and only an old session remains", async () => {
+    mockSearchParams.current = new URLSearchParams("code=bad");
+    hasPasswordRecovery.mockReturnValue(false);
+    exchangeCodeForSession.mockResolvedValue({ data: {}, error: new Error("invalid code") });
+    withSession();
+    render(<ResetPasswordPage />);
+
+    expect(await screen.findByText("링크가 만료되었어요")).toBeInTheDocument();
+  });
+
+  it("opens the form when the SDK consumed the code before the page did", async () => {
+    // SDK가 코드를 먼저 소비하면 직접 교환은 실패하지만 복구 신호가 기록되어 있다.
+    mockSearchParams.current = new URLSearchParams("code=abc123");
+    hasPasswordRecovery.mockReturnValue(true);
+    exchangeCodeForSession.mockResolvedValue({ data: {}, error: new Error("already used") });
     withSession();
     render(<ResetPasswordPage />);
 
     expect(await screen.findByLabelText("새 비밀번호")).toBeInTheDocument();
-    expect(screen.queryByText("링크가 만료되었어요")).not.toBeInTheDocument();
+  });
+
+  it("opens the form when this visit's code exchange succeeds", async () => {
+    mockSearchParams.current = new URLSearchParams("code=abc123");
+    hasPasswordRecovery.mockReturnValue(false);
+    exchangeCodeForSession.mockResolvedValue({ data: {}, error: null });
+    withSession();
+    render(<ResetPasswordPage />);
+
+    expect(await screen.findByLabelText("새 비밀번호")).toBeInTheDocument();
   });
 
   it("exchanges the code param for a session when arriving via ?code=", async () => {
@@ -100,7 +138,7 @@ describe("ResetPasswordPage", () => {
 
     expect(await screen.findByLabelText("새 비밀번호")).toBeInTheDocument();
     expect(exchangeCodeForSession).toHaveBeenCalledWith("abc123");
-    expect(consumeAuthHashSession).not.toHaveBeenCalled();
+    expect(discardAuthHash).not.toHaveBeenCalled();
   });
 
   it("rejects a password that breaks the rule", async () => {

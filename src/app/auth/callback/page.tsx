@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { consumeAuthHashSession } from "@/lib/supabase/auth-url";
+import { discardAuthHash } from "@/lib/supabase/auth-url";
 import { supabase } from "@/lib/supabase/client";
 
 function AuthCallbackContent() {
@@ -19,14 +19,9 @@ function AuthCallbackContent() {
     const confirmEmail = async () => {
       try {
         if (!code) {
-          const hasHashSession = await consumeAuthHashSession();
-
-          if (!hasHashSession) {
-            setErrorMessage("인증 코드가 없거나 만료된 링크입니다.");
-            return;
-          }
-
-          router.replace("/app");
+          // 해시 토큰은 세션으로 쓰지 않는다. 이 브라우저가 시작한 흐름이 아니다.
+          discardAuthHash();
+          setErrorMessage("인증 코드가 없거나 만료된 링크입니다.");
           return;
         }
 

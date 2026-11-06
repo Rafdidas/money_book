@@ -16,7 +16,7 @@ import { getCurrentUserLegalConsent } from "@/lib/api/legalConsent";
 import { isDemoModeEnabled } from "@/lib/demo";
 import { isLegalConsentGateEnabled } from "@/lib/legal/consentGate";
 import { needsCurrentLegalConsent } from "@/lib/legal/consentStatus";
-import { consumeAuthHashSession } from "@/lib/supabase/auth-url";
+import { discardAuthHash } from "@/lib/supabase/auth-url";
 import { supabase } from "@/lib/supabase/client";
 import type { ReactNode } from "react";
 import type { User } from "@supabase/supabase-js";
@@ -132,12 +132,7 @@ export default function Providers({ children }: { children: ReactNode }) {
     const fetchAppData = async () => {
       setIsAuthResolved(false);
 
-      try {
-        await consumeAuthHashSession();
-      } catch {
-        router.replace("/auth/login");
-        return;
-      }
+      discardAuthHash();
 
       if (isDemoModeEnabled()) {
         if (isCancelled) return;
