@@ -1,3 +1,11 @@
+# 2026-12-22 보안 감사: 고친 6건 로컬 동작 확인
+
+**변경:** HSTS `max-age`를 1년에서 2년으로 변경(`next.config.ts`). 그 외 앱 코드 변경 없음. 저장소 밖의 임시 사본(프로덕션 빌드, 로컬 HTTPS)과 로컬 Supabase, Chromium으로 NV-1, 3, 4, 5, 6, 7을 실제로 실행해 확인했습니다. 운영 DB와 외부 API는 호출하지 않았고 임시 환경은 삭제했습니다.
+
+**검증:** 이 브랜치는 브라우저 검사 36개 모두 통과. 같은 검사를 `main`에 돌리면 18개가 실패합니다(NV-5 라우트는 양쪽 통과). NV-5 마이그레이션은 로컬 DB에서 적용 전 초기화 문제를 재현했고, 적용 후 31번째 호출 차단, 옛 두 인자 호출로 초기화 불가, anon 거부, 옛 라우트 호환을 확인했습니다. 정상 재설정 링크, 탈퇴 화면, 브라우저 재시작 후 로그인 유지, 프록시 토큰 갱신 후 쿠키 수명과 Secure도 확인했습니다. `npx eslint src next.config.ts`와 `next build` 통과. 단위 테스트는 291개 중 287 통과, `src/lib/demo.test.ts` 4개는 Node 26 내장 localStorage 충돌로 실패하며 `NODE_OPTIONS=--no-experimental-webstorage`로는 통과합니다(이번 브랜치와 무관).
+
+**남은 일:** 배포는 `20261106000000` 마이그레이션을 운영 DB에 먼저 적용한 뒤 앱을 배포하는 순서여야 합니다(반대면 주가 조회가 실패). Supabase 대시보드에서 메일 템플릿 링크 형식과 비밀번호 변경 보호 설정 확인. HSTS는 운영의 Vercel 기본값과 같은 2년(`max-age=63072000`)으로 맞췄습니다(`next.config.ts`). 배포 후 운영 쿠키와 HSTS 헤더 확인. `npm ci`는 lock 파일에 `@emnapi/core`, `@emnapi/runtime` 1.11.1이 없어 실패하므로 별도 정리 필요. 미확정 5건(NV-2, 8~11).
+
 # 2026-11-06 보안 감사: 세션 쿠키 Secure와 HSTS
 
 **변경:** 세션 쿠키에 `Secure`가 없고 앱이 HSTS를 설정하지 않던 문제를 고쳤습니다(보안 감사 NV-7). `next.config.ts`에 `Strict-Transport-Security: max-age=31536000`을 추가했습니다(`includeSubDomains`와 `preload`는 하위 도메인 영향을 확인한 뒤 정하도록 일부러 뺐습니다). `src/lib/supabase/cookie-security.ts`의 `withSecureFlag`로 브라우저는 `https:`일 때, 프록시와 서버 클라이언트는 `NODE_ENV === "production"`일 때 인증 쿠키와 로그인 유지 쿠키에 `Secure`를 붙입니다. 로컬 개발(http)은 그대로입니다.
