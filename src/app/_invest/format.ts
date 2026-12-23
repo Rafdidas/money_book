@@ -20,6 +20,10 @@ export const formatKoreanNumber = (value: number) => {
 
   return `${result}${remainder || ""}`;
 };
+// 수정 폼에 채우는 값. toLocaleString 기본값은 소수 셋째 자리에서 반올림하므로 쓰지 않는다.
+// parseFormattedNumber로 되돌리면 원래 숫자가 나와야 한다.
+export const formatEditableNumber = (value: number) =>
+  value.toLocaleString("en-US", { maximumSignificantDigits: 17 });
 export const formatKoreanWon = (value: number) => {
   const roundedValue = Math.floor(value);
   if (!roundedValue) return "";

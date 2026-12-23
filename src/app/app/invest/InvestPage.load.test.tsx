@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   NOW,
   apiNames,
@@ -131,6 +131,69 @@ describe("옛 브라우저 기록 이전", () => {
 
     expect(apiNames()).toEqual(["getInvestmentStocks", "getInvestmentAccountLimits"]);
     expect(storedJson(keys.stocks())).toHaveLength(3);
+    expect(window.localStorage.getItem(keys.legacySkip())).not.toBeNull();
+  });
+
+  it("DB에 있던 기록을 모두 지우고 다시 방문해도 옛 기록을 올리지 않고 보존한다", async () => {
+    storeLegacy();
+    const raw = window.localStorage.getItem(keys.stocks());
+    const view = await setup({ stocks: [samsungIsa] });
+    await view.click(view.purchaseButton(0, "삭제"));
+    view.unmount();
+
+    const again = await setup({ stocks: [], keepCalls: true });
+    expect(apiNames()).not.toContain("createInvestmentStocks");
+    expect(again.text(again.rows()[0])).toBe(EMPTY);
+    expect(window.localStorage.getItem(keys.stocks())).toBe(raw);
+  });
+
+  it("옛 기록이 없으면 표시를 남기지 않는다", async () => {
+    await setup({ stocks: [samsungIsa] });
+
+    expect(window.localStorage.getItem(keys.legacySkip())).toBeNull();
+  });
+
+  it("다른 사용자의 표시는 이전에 영향을 주지 않는다", async () => {
+    storeLegacy();
+    window.localStorage.setItem(keys.legacySkip("other@example.com"), "1");
+    mocks.results.set("createInvestmentStocks", () => [kakao]);
+    await setup({ keepCalls: true });
+
+    expect(apiNames()).toContain("createInvestmentStocks");
+    expect(window.localStorage.getItem(keys.legacySkip())).toBeNull();
+    expect(window.localStorage.getItem(keys.legacySkip("other@example.com"))).toBe("1");
+  });
+
+  it("이전에 실패하면 표시 없이 남겨 두고 다음 방문에 다시 시도한다", async () => {
+    storeLegacy();
+    mocks.results.set("createInvestmentStocks", () => Promise.reject(new Error("이전 실패")));
+    const view = await setup();
+    expect(window.localStorage.getItem(keys.legacySkip())).toBeNull();
+    view.unmount();
+
+    mocks.results.set("createInvestmentStocks", () => [kakao]);
+    const again = await setup({ keepCalls: true });
+    expect(apiNames()).toContain("createInvestmentStocks");
+    expect(again.rowNames()).toEqual(["카카오"]);
+    expect(window.localStorage.getItem(keys.stocks())).toBeNull();
+  });
+
+  it("표시를 저장하지 못해도 불러온 화면을 보여준다", async () => {
+    storeLegacy();
+    const original = Storage.prototype.setItem;
+    const setItem = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(function (this: Storage, key: string, value: string) {
+        if (key === keys.legacySkip()) throw new DOMException("가득 참", "QuotaExceededError");
+        original.call(this, key, value);
+      });
+    const view = await setup({ stocks: [samsungIsa] });
+
+    expect(setItem).toHaveBeenCalledWith(keys.legacySkip(), "1");
+    expect(mocks.alert).not.toHaveBeenCalled();
+    expect(view.rowNames()).toEqual(["삼성전자"]);
+    expect(storedJson(keys.stocks())).toHaveLength(3);
+    setItem.mockRestore();
   });
 
   it("DB에 없는 한도만 이전하고 한도 키는 항상 지운다", async () => {
@@ -231,6 +294,7 @@ describe("데모 모드", () => {
 
     expect(view.rowNames()).toEqual(["카카오"]);
     expect(view.limitInput(0).value).toBe("1,000");
+    expect(window.localStorage.getItem(keys.legacySkip("demo"))).toBeNull();
     expect(storedJson(keys.limits("demo"))).toEqual({ ISA: 1000, PENSION: 0 });
     noRemote();
   });

@@ -15,6 +15,7 @@ import {
   searchItem,
   setup,
   stock,
+  storedJson,
   tick,
 } from "./investPageHarness";
 
@@ -220,15 +221,56 @@ describe("수정과 삭제", () => {
     expect(formValues(view)).toEqual(blank);
   });
 
-  it("소수 넷째 자리부터는 수정 폼에서 반올림되어 저장된다", async () => {
-    const precise = stock("p", "005930", "삼성전자", 0.123456, 1000.555, null);
+  it.each([
+    [0.123456, "0.123456"],
+    [0.0001, "0.0001"],
+    [1234.5678, "1,234.5678"],
+    [123456789012, "123,456,789,012"],
+    [9007199254740991, "9,007,199,254,740,991"],
+    [1e-7, "0.0000001"],
+    [0.1 + 0.2, "0.30000000000000004"],
+    [0.123, "0.123"],
+  ])("수량 %s은 손실 없이 채워지고 그대로 저장된다", async (quantity, shown) => {
+    const precise = stock("p", "005930", "삼성전자", quantity, 70000, null);
     mocks.results.set("updateInvestmentStock", () => precise);
     const view = await setup({ stocks: [precise] });
     await startEdit(view);
-    expect([view.quantity().value, view.price().value]).toEqual(["0.123", "1,000.555"]);
+    expect(view.quantity().value).toBe(shown);
     await view.click(view.submit());
 
-    expect(mocks.calls[0][2]).toMatchObject({ quantity: 0.123, unitPrice: 1000.555 });
+    expect(mocks.alert).not.toHaveBeenCalled();
+    expect(mocks.calls[0][2]).toMatchObject({ quantity, unitPrice: 70000 });
+  });
+
+  it.each([
+    [1000.555, "1,000.555"],
+    [1234.5678, "1,234.5678"],
+    [0.0001, "0.0001"],
+    [1e-7, "0.0000001"],
+    [0.1 + 0.2, "0.30000000000000004"],
+  ])("단가 %s은 손실 없이 채워지고 그대로 저장된다", async (unitPrice, shown) => {
+    const precise = stock("p", "005930", "삼성전자", 2, unitPrice, null);
+    mocks.results.set("updateInvestmentStock", () => precise);
+    const view = await setup({ stocks: [precise] });
+    await startEdit(view);
+    expect(view.price().value).toBe(shown);
+    await view.click(view.submit());
+
+    expect(mocks.alert).not.toHaveBeenCalled();
+    expect(mocks.calls[0][2]).toMatchObject({ quantity: 2, unitPrice });
+  });
+
+  it("데모 모드에서 손대지 않고 저장하면 저장된 숫자가 유지된다", async () => {
+    mocks.appData.isDemoMode = true;
+    const precise = stock("p", "005930", "삼성전자", 0.123456, 1234.5678, null);
+    window.localStorage.setItem(keys.demoVersion, "1");
+    window.localStorage.setItem(keys.stocks("demo"), JSON.stringify([precise]));
+    const view = await setup({ storedQuotes: null });
+    await startEdit(view);
+    await view.click(view.submit());
+
+    expect(mocks.alert).not.toHaveBeenCalled();
+    expect(storedJson(keys.stocks("demo"))).toEqual([precise]);
   });
 
   it("새 종목 추가로 전환하면 폼을 비운다", async () => {

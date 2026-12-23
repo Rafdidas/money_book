@@ -5,6 +5,7 @@ const stockAutoRefreshKeyPrefix = "money-book-stock-last-refresh";
 const stockHoldingsStoragePrefix = "money-book:stock-holdings";
 const stockQuotesStoragePrefix = "money-book:stock-quotes";
 const investmentAccountLimitsStoragePrefix = "money-book:investment-account-limits";
+const legacyStockImportSkipStoragePrefix = "money-book:stock-holdings-legacy-skip";
 export const currentDemoStockHoldingsVersion = "1";
 
 export const getStockAutoRefreshKey = (ownerKey: string) =>
@@ -55,6 +56,30 @@ export const readStoredInvestmentStocks = (ownerKey: string): InvestmentStock[] 
 export const writeStoredInvestmentStocks = (ownerKey: string, stocks: InvestmentStock[]) => {
   if (typeof window === "undefined") return;
   window.localStorage.setItem(getStockHoldingsStorageKey(ownerKey), JSON.stringify(stocks));
+};
+
+const getLegacyStockImportSkipKey = (ownerKey: string) =>
+  `${legacyStockImportSkipStoragePrefix}:${ownerKey || "local"}`;
+
+// 표시가 있으면 이 브라우저의 옛 보유 기록을 DB로 올리지 않는다. 옛 기록 자체는 남겨 둔다.
+export const isLegacyStockImportSkipped = (ownerKey: string) => {
+  if (typeof window === "undefined") return false;
+
+  try {
+    return window.localStorage.getItem(getLegacyStockImportSkipKey(ownerKey)) !== null;
+  } catch {
+    return false;
+  }
+};
+
+export const skipLegacyStockImport = (ownerKey: string) => {
+  if (typeof window === "undefined") return;
+
+  try {
+    window.localStorage.setItem(getLegacyStockImportSkipKey(ownerKey), "1");
+  } catch {
+    // 저장이 막혀도 불러오기는 계속한다. 다음에 불러올 때 다시 남긴다.
+  }
 };
 
 const getStockQuotesStorageKey = (ownerKey: string) =>

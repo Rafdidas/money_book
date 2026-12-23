@@ -1,3 +1,14 @@
+# 2026-12-23 투자 수정 폼 정밀도와 옛 브라우저 기록 이전
+
+**변경:** `fix/invest-precision-and-legacy` 브랜치. 새 의존성, DB, SCSS 변경 없음.
+
+- 수정 폼의 수량·단가를 `formatEditableNumber`(`_invest/format.ts`)로 채워 저장 값이 반올림되지 않음. 표의 표시와 입력 자릿수 제한은 그대로.
+- DB에 보유 기록이 있는 상태로 불러왔고 이 브라우저에 옛 기록이 남아 있으면 사용자별 키 `money-book:stock-holdings-legacy-skip:{owner}`를 남기고, 이후 DB가 비어도 옛 기록을 올리지 않음. 옛 기록은 삭제하지 않음.
+
+**검증:** 바꾸거나 추가한 화면 테스트 중 13건이 수정 전 코드에서 실패하는 것을 확인(나머지는 기존 동작 유지 확인). `npx eslint src next.config.ts e2e` 오류 0, 경고 11. `npx tsc --noEmit` 통과. vitest(`--no-experimental-webstorage`, `.claude/**` 제외) 847/847. `npm run build` 통과. 더미 Supabase 값의 `next start`에서 전체 E2E 54/54, 데모 모드 1280px·375px에서 1,234.123456주를 수정 저장해도 값이 같음을 확인. 로그인 상태의 화면은 확인하지 않았습니다.
+
+**남은 일:** 5-3의 2차(카드), 3차(검색·폼·종가 훅). 표의 수량은 소수 셋째 자리까지만 표시함(기존 동작).
+
 # 2026-12-23 투자 화면 계산·저장 분리 (동작 변화 없음)
 
 **변경:** `refactor/stage-5-3a-invest-logic` 브랜치. 새 의존성, DB, SCSS 변경 없음.
