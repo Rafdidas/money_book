@@ -24,6 +24,7 @@ import {
 import {
   ACCOUNT_BADGE_TONES,
   SECTION_BADGE_TONES,
+  formatEditableNumber,
   formatKoreanWon,
   formatSignedPercent,
   formatSignedWon,
@@ -37,10 +38,12 @@ import {
   getInvestmentAccountLimitsStorageKey,
   getStockAutoRefreshKey,
   getStockHoldingsStorageKey,
+  isLegacyStockImportSkipped,
   readStoredInvestmentAccountLimits,
   readStoredInvestmentStocks,
   readStoredStockQuotes,
   shouldRefreshStockQuotes,
+  skipLegacyStockImport,
   writeStoredInvestmentAccountLimits,
   writeStoredInvestmentStocks,
   writeStoredStockQuotes,
@@ -184,8 +187,8 @@ export default function InvestPage() {
     setStockQuery(`${stock.name} (${stock.symbol})`);
     setStockSearchItems([]);
     setStockPurchaseDate(stock.purchaseDate ?? "");
-    setStockQuantity(stock.quantity.toLocaleString());
-    setStockUnitPrice(stock.unitPrice.toLocaleString());
+    setStockQuantity(formatEditableNumber(stock.quantity));
+    setStockUnitPrice(formatEditableNumber(stock.unitPrice));
     setStockAccountType(stock.accountType);
     setStockMemo(stock.memo);
     setEditingStockId(stock.id);
@@ -503,7 +506,10 @@ export default function InvestPage() {
         const legacyStocks = readStoredInvestmentStocks(storageOwnerKey);
         const legacyLimits = readStoredInvestmentAccountLimits(storageOwnerKey, limitYear);
 
-        if (!stocks.length && legacyStocks.length) {
+        if (stocks.length) {
+          // DB에 기록이 있었다면 나중에 모두 지워도 옛 기록이 되살아나지 않게 한다.
+          if (!isCancelled && legacyStocks.length) skipLegacyStockImport(storageOwnerKey);
+        } else if (legacyStocks.length && !isLegacyStockImportSkipped(storageOwnerKey)) {
           stocks = await createInvestmentStocks(legacyStocks.map(toInvestmentStockPayload));
           window.localStorage.removeItem(getStockHoldingsStorageKey(storageOwnerKey));
         }
