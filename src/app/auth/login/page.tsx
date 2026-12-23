@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useRef, useState } from "react";
 
 import safe from "@/assets/img/renewal/safe.svg";
+import ResendVerificationButton from "@/components/auth/ResendVerificationButton";
 import Checkbox from "@/components/common/Checkbox";
 import { disableDemoMode, enableDemoMode } from "@/lib/demo";
 import { setRememberLogin } from "@/lib/supabase/auth-storage";
@@ -24,6 +25,7 @@ export default function LoginPage() {
   const [rememberLogin, setRememberLoginState] = useState(false);
   const [emailError, setEmailError] = useState("");
   const [passwordError, setPasswordError] = useState("");
+  const [unconfirmedEmail, setUnconfirmedEmail] = useState("");
 
   useEffect(() => {
     if (!isSubmitting) return;
@@ -75,6 +77,7 @@ export default function LoginPage() {
 
     setEmailError(nextEmailError);
     setPasswordError(nextPasswordError);
+    setUnconfirmedEmail("");
 
     if (nextEmailError || nextPasswordError) {
       return;
@@ -94,7 +97,12 @@ export default function LoginPage() {
 
       if (error) {
         setRememberLogin(false);
-        setPasswordError("이메일 또는 비밀번호를 확인해주세요.");
+        if (error.code === "email_not_confirmed") {
+          setPasswordError("이메일 인증이 필요합니다. 메일함의 인증 링크를 누른 뒤 로그인해주세요.");
+          setUnconfirmedEmail(trimmedEmail);
+        } else {
+          setPasswordError("이메일 또는 비밀번호를 확인해주세요.");
+        }
         loginInFlight.current = false;
         setPhase("idle");
         return;
@@ -168,6 +176,7 @@ export default function LoginPage() {
                     disabled={isSubmitting}
                     onChange={(event) => {
                       setEmail(event.target.value);
+                      setUnconfirmedEmail("");
                       if (emailError) {
                         setEmailError("");
                       }
@@ -198,6 +207,10 @@ export default function LoginPage() {
                   />
                   {passwordError ? <p className="auth-error-text" role="alert">{passwordError}</p> : null}
                 </div>
+
+                {unconfirmedEmail ? (
+                  <ResendVerificationButton key={unconfirmedEmail} email={unconfirmedEmail} />
+                ) : null}
 
                 <div className="auth-login-options">
                   <Checkbox

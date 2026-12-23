@@ -1,22 +1,25 @@
+import { AuthRetryableFetchError, AuthSessionMissingError } from "@supabase/supabase-js";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   discardAuthHash,
   getUser,
+  getSession,
   getCurrentUserLegalConsent,
   isDemoModeEnabled,
   replace,
 } = vi.hoisted(() => ({
   discardAuthHash: vi.fn(),
   getUser: vi.fn(),
+  getSession: vi.fn(),
   getCurrentUserLegalConsent: vi.fn(),
   isDemoModeEnabled: vi.fn(),
   replace: vi.fn(),
 }));
 
 vi.mock("@/lib/demo", () => ({ isDemoModeEnabled }));
-vi.mock("@/lib/supabase/client", () => ({ supabase: { auth: { getUser } } }));
+vi.mock("@/lib/supabase/client", () => ({ supabase: { auth: { getUser, getSession } } }));
 vi.mock("@/lib/api/legalConsent", () => ({ getCurrentUserLegalConsent }));
 vi.mock("@/lib/supabase/auth-url", () => ({ discardAuthHash }));
 vi.mock("@lottiefiles/dotlottie-react", () => ({ setWasmUrl: vi.fn() }));
@@ -144,6 +147,33 @@ describe("getAuthenticatedDestination", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("keeps a stored session on the app when the user check fails on the network", async () => {
+    delete process.env.NEXT_PUBLIC_LEGAL_CONSENT_GATE;
+    getUser.mockResolvedValue({
+      data: { user: null },
+      error: new AuthRetryableFetchError("Failed to fetch", 0),
+    });
+    getSession.mockResolvedValue({ data: { session: { user: authenticatedUser } } });
+    function Identity() {
+      const { isAuthResolved, displayEmail } = useAppData();
+      return <span>{isAuthResolved ? displayEmail : "loading"}</span>;
+    }
+
+    render(<Providers><Identity /></Providers>);
+
+    expect(await screen.findByText(authenticatedUser.email)).toBeInTheDocument();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("still sends a rejected session to login", async () => {
+    getUser.mockResolvedValue({ data: { user: null }, error: new AuthSessionMissingError() });
+
+    render(<Providers>protected content</Providers>);
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/auth/login"));
+    expect(getSession).not.toHaveBeenCalled();
   });
 
   it("provides non-blocking toast feedback throughout the app tree", () => {

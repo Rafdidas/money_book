@@ -1,3 +1,50 @@
+# 2026-12-23 FSC 종가 API V3 주소 전환
+
+**변경:** 금융위원회 API의 옛 주소 폐기(HTTP 400, returnReasonCode 12)에 대응해 주식·ETF 기본 주소와 기능 이름을 `_V3`로 교체(`src/lib/fsc/config.ts`, `stock.ts`). `FSC_STOCK_BASE_URL`, `FSC_SECURITIES_PRODUCT_BASE_URL` 재정의를 없애고 코드 상수로 고정하고 `.env.example`에서 제거. 서비스 키 변수는 유지. V3 경로·옛 환경 변수 무시·ETF 대체 조회 테스트 추가. 커밋·푸시·배포 안 함.
+
+**검증:** 새 테스트가 수정 전 실패하는 것을 확인. `npx eslint src next.config.ts` 오류 0, 경고 11. `npx tsc --noEmit` 통과. vitest(`--no-experimental-webstorage`, `.claude/**` 제외) 400/400. `npm run build` 통과. 새 주소의 실제 키 확인은 조율 담당이 별도로 했고, 삼성전자(005930)와 ETF 360750의 2026-12-22 종가가 조회됐습니다.
+
+**남은 일:** Vercel에 남은 `FSC_STOCK_BASE_URL`, `FSC_SECURITIES_PRODUCT_BASE_URL` 환경 변수 정리, 미리보기에서 종가 조회 확인.
+
+# 2026-12-23 보안 개선 2단계: API 요청 검사, 오류 문구, 세션 만료, 가입 메일 인증
+
+**변경:** `security/stage-1-baseline`에서 이어서 작업(커밋·푸시·배포 안 함). DB 마이그레이션, CSP 강제, 컴포넌트 분리, 새 의존성 없음.
+
+- 탈퇴와 종가 API에 같은 출처 검사(403 `CROSS_ORIGIN`, 세션 조회 전), JSON 전용(415), 실제 읽은 바이트 상한(413), JSON 객체 검사(400)를 추가(`src/lib/security/request-guard.ts`).
+- 종가 API는 고정 문구와 `code`(`NOT_FOUND`, `UPSTREAM_ERROR`)만 응답. 로그는 오류 이름과 code만. FSC 8초·KIS 종목 파일 15초 타임아웃. "결과 없음"만 10분 실패 캐시, 성공·실패 캐시 각 500개 상한.
+- CSP 보고는 이 앱 문서와 알려진 지시어만 저장. 16KB 초과는 끝까지 읽지 않음. 인스턴스별 분당 60건, 1분 중복 제거.
+- 데이터 계층은 Supabase 원문 대신 안전한 한국어 문구를 던지고 `code`를 보존. 세션이 없거나 거절된 경우에만 `/app`에서 로그인으로 한 번 이동(`src/lib/api/session.ts`). 네트워크 오류는 `providers.tsx`에서도 로그아웃으로 보지 않음. 로그아웃·인증 콜백·회원가입의 원문 노출 제거.
+- 가입 결과에 session이 없으면 메일 확인 안내와 재발송(60초), 로그인의 `email_not_confirmed` 안내와 재발송. 콜백은 SDK가 코드를 먼저 교환한 경우에도 앱으로 진입.
+- 서버 전용 모듈에 `server-only` 추가(Vitest는 `vitest.config.mts` alias).
+- `next.config.ts`에 `agentRules: false`, `experimental.agentUpgrade: false`. `agentRules: false`는 관리 블록을 삭제하므로 **`AGENTS.md`의 `BEGIN/END:nextjs-agent-rules` 마커 주석 두 줄을 제거**(본문은 그대로).
+- 함께 고친 기존 문제: DB의 `custom_category_favorite_limit`을 화면이 인식하지 못하던 것. 저축·투자 E2E의 선택자를 `tab`으로 수정.
+- 계약 변경에 맞춰 고친 기존 테스트: `customCategories.test.ts`의 원문 오류 3건은 안전한 문구와 원본 `cause` 확인으로 바꾸고, API 라우트 테스트의 요청에는 Origin·Host·Content-Type을 추가.
+
+**검증:** `npx eslint src next.config.ts` 오류 0, 경고 11. `npx tsc --noEmit` 통과. vitest(`--no-experimental-webstorage`, `.claude/**` 제외) 399/399. `npm audit --omit=dev` 0건. 더미 값으로 `npm run build` 통과. 임시 폴더에 설치한 Chromium으로 E2E 34/34(데스크톱·모바일). 첫 전체 실행은 31/34였고(개발 서버 `Compiling...`이 `role="status"`와 겹친 1건, 대시보드 제목 대기 시간 초과 2건) 재실행부터 통과. 가입 안내·미인증 로그인 화면은 Supabase 응답을 가로채 스크린샷으로 확인. E2E 전후 `AGENTS.md` 동일. 실제 Supabase, 메일 발송, 배포 환경은 확인하지 않았습니다.
+
+**남은 일 (운영, 순서대로):**
+1. 커스텀 SMTP 연결.
+2. 가입 인증 메일 템플릿 적용(Redirect URL에 `/auth/callback` 포함 확인).
+3. 이 코드를 배포한 뒤 Confirm email 켜기.
+
+그 밖: `src/proxy.ts`는 인증 서버 확인 실패도 비로그인으로 보고 로그인으로 보냅니다. `NEXT_PUBLIC_SITE_URL`이 설정된 미리보기 배포에서는 인증 링크가 운영 주소로 가서 PKCE 교환이 실패합니다. CSP 저장 상한은 DB에서도 필요합니다(3단계). 비로그인 종목 검색과 탈퇴 비밀번호 확인에는 별도 요청 제한이 없습니다.
+
+# 2026-12-23 보안 개선 1단계: Next 16.5.3, lock 정리, CI
+
+**변경:** `security/stage-1-baseline` 브랜치(커밋·푸시·배포 안 함). `next`와 `eslint-config-next`를 16.5.3으로 올렸고, 전이 의존성 `sharp` 0.35.6, `postcss` 8.5.23, `nanoid` 3.3.20, `immutable` 5.2.1, `source-map-js` 1.3.0, `baseline-browser-mapping` 2.11.46으로 올렸습니다. `package-lock.json`에 빠져 있던 `@emnapi/core`·`@emnapi/runtime` 1.11.1을 채웠습니다. CRLF 체크아웃에서 실패하던 `rate-limit-migration.test.ts`와 `login/page.test.tsx`, `demo.test.ts`의 타입 오류를 고쳤습니다(마이그레이션 SQL은 그대로). `.github/workflows/ci.yml`을 추가했습니다(audit, lint, typecheck, test, build, Node 24). `eslint-plugin-react-hooks` 7.1.1이 기존 코드에서 새로 잡는 `set-state-in-effect` 11건은 해당 5개 파일만 경고로 낮췄습니다(`eslint.config.mjs`).
+
+**검증:** `npm ci` 통과(4번 중 2번은 `node_modules` 파일 EBUSY 잠금으로 실패, 점유 프로세스는 확인하지 못했고 재시도로 통과). `npm audit --omit=dev` 0건. `npx eslint src next.config.ts` 오류 0, 경고 11. `npx tsc --noEmit` 통과. vitest(`--no-experimental-webstorage`, `.claude/**` 제외) 291/291 통과. `npm run build` 통과. Docker `node:24-slim`(Linux, Node 24.24.0, npm 11.21.3)의 깨끗한 사본에서 `npm ci`, audit, lint, typegen+tsc, vitest 291/291, build 모두 통과(GitHub Actions에서 실행한 것은 아닙니다). 빌드와 E2E는 더미 Supabase 값으로 실행했습니다. `npm run lint`는 로컬에서 추적되지 않는 `.claude/` 파일 때문에 실패합니다. E2E는 28/30 통과(첫 실행은 27/30). 남은 2건(`public-auth-demo.spec.ts`의 저축·투자 테스트, 데스크톱·모바일)은 변경 전 `HEAD`(Next 16.2.11)에서도 같게 실패합니다. 첫 실행의 나머지 1건(모바일 토스트)은 개발 서버의 `Compiling...` 표시가 `role="status"`로 겹친 타이밍 문제로, 재실행에서 통과했습니다. 그래서 E2E는 CI에 넣지 않았습니다.
+
+**남은 일:** `next dev`(16.5)는 시작할 때마다 `AGENTS.md`의 관리 블록을 다시 써서 한국어 안내 문단을 지우고 업그레이드 안내 블록을 덧붙입니다. E2E 뒤에는 원본으로 복원했습니다. 끄려면 `agentRules: false`와 `experimental.agentUpgrade: false`를 검토하거나, 한국어 문단을 관리 블록 밖으로 옮겨야 합니다. 저축·투자 E2E는 유형 토글이 `role="tab"`인데 `button`으로 찾고 있어 갱신이 필요합니다. 경고로 낮춘 effect 11건 정리. 개발 의존성 audit 19건(critical 2, high 6, moderate 11). CI 첫 실행 확인.
+
+# 2026-12-22 보안 감사: 6건 운영 배포
+
+**변경:** `20261106000000` 마이그레이션을 운영 DB에 적용한 뒤(함수 2개, anon 실행 불가, authenticated 실행 가능 확인) `security/audit-fixes`를 `main`에 fast-forward 병합해 `6b578b5`를 배포했습니다.
+
+**검증:** Vercel 배포 성공, `monibuk.com`이 새 번들(해시 토큰 `setSession` 제거, 복구 신호 추가)을 제공함을 확인. 공개 페이지 200, 비로그인 `/app`은 로그인으로 이동, 탈퇴와 주가 API는 비로그인 401. HSTS는 `max-age=63072000` 한 번만 전송. 운영 메일 템플릿과 Redirect URL 설정도 확인했습니다.
+
+**남은 일:** 운영에서 로그인해 쿠키 Secure와 만료, 재설정 메일, 종가 업데이트 확인. 두 인자 `take_stock_quote_rate_limit` 래퍼를 삭제하는 후속 마이그레이션. 미확정 5건(NV-2, 8~11). `npm ci` lock 파일 불일치. 이 기록은 배포 후 작성해 아직 커밋하지 않았습니다.
+
 # 2026-12-22 보안 감사: 고친 6건 로컬 동작 확인
 
 **변경:** HSTS `max-age`를 1년에서 2년으로 변경(`next.config.ts`). 그 외 앱 코드 변경 없음. 저장소 밖의 임시 사본(프로덕션 빌드, 로컬 HTTPS)과 로컬 Supabase, Chromium으로 NV-1, 3, 4, 5, 6, 7을 실제로 실행해 확인했습니다. 운영 DB와 외부 API는 호출하지 않았고 임시 환경은 삭제했습니다.

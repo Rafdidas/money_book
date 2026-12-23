@@ -1,3 +1,4 @@
+import { requireUser, toDataError } from "@/lib/api/session";
 import { supabase } from '../supabase/client';
 import type { ExpenseEntryType } from '@/types/expense';
 
@@ -18,11 +19,7 @@ export const createExpense = async ({
   memo,
   date,
 }: ExpensePayload) => {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) throw new Error('로그인이 필요합니다.');
+  const user = await requireUser();
 
   const { data, error } = await supabase.from('expenses').insert([
     {
@@ -37,7 +34,7 @@ export const createExpense = async ({
   ])
   .select();
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 
   return data;
 };
@@ -45,11 +42,7 @@ export const createExpense = async ({
 export const createExpenses = async (payloads: ExpensePayload[]) => {
   if (!payloads.length) return [];
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) throw new Error('로그인이 필요합니다.');
+  const user = await requireUser();
 
   const { data, error } = await supabase.from('expenses').insert(
     payloads.map((payload) => ({
@@ -59,7 +52,7 @@ export const createExpenses = async (payloads: ExpensePayload[]) => {
   )
   .select();
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 
   return data;
 };
@@ -68,12 +61,7 @@ export const getExpenses = async (userId?: string) => {
   let resolvedUserId = userId;
 
   if (!resolvedUserId) {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
-    if (!user) throw new Error('로그인이 필요합니다.');
-    resolvedUserId = user.id;
+    resolvedUserId = (await requireUser()).id;
   }
 
   const { data, error } = await supabase
@@ -82,7 +70,7 @@ export const getExpenses = async (userId?: string) => {
     .eq('user_id', resolvedUserId)
     .order('date', { ascending: false });
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 
   return data;
 };
@@ -91,12 +79,7 @@ export const getExpensesByYear = async (year: number, userId?: string) => {
   let resolvedUserId = userId;
 
   if (!resolvedUserId) {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
-    if (!user) throw new Error('로그인이 필요합니다.');
-    resolvedUserId = user.id;
+    resolvedUserId = (await requireUser()).id;
   }
 
   const from = `${year}-01-01`;
@@ -110,7 +93,7 @@ export const getExpensesByYear = async (year: number, userId?: string) => {
     .lte('date', to)
     .order('date', { ascending: false });
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 
   return data;
 };
@@ -123,12 +106,7 @@ export const getExpensesByRange = async (
   let resolvedUserId = userId;
 
   if (!resolvedUserId) {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
-    if (!user) throw new Error('로그인이 필요합니다.');
-    resolvedUserId = user.id;
+    resolvedUserId = (await requireUser()).id;
   }
 
   const { data, error } = await supabase
@@ -139,17 +117,13 @@ export const getExpensesByRange = async (
     .lte('date', to)
     .order('date', { ascending: false });
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 
   return data;
 };
 
 export const deleteExpense = async (id: string) => {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) throw new Error('로그인이 필요합니다.');
+  const user = await requireUser();
 
   const { error } = await supabase
     .from('expenses')
@@ -157,17 +131,13 @@ export const deleteExpense = async (id: string) => {
     .eq('id', id)
     .eq('user_id', user.id);
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 };
 
 export const deleteExpenses = async (ids: string[]) => {
   if (!ids.length) return;
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) throw new Error('로그인이 필요합니다.');
+  const user = await requireUser();
 
   const { error } = await supabase
     .from('expenses')
@@ -175,15 +145,11 @@ export const deleteExpenses = async (ids: string[]) => {
     .in('id', ids)
     .eq('user_id', user.id);
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 };
 
 export const updateExpense = async (id: string, payload: ExpensePayload) => {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) throw new Error('로그인이 필요합니다.');
+  const user = await requireUser();
 
   const { error } = await supabase
     .from('expenses')
@@ -191,5 +157,5 @@ export const updateExpense = async (id: string, payload: ExpensePayload) => {
     .eq('id', id)
     .eq('user_id', user.id);
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 };

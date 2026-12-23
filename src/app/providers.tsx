@@ -13,6 +13,7 @@ import AppAlertProvider from "@/components/app-alert/AppAlertProvider";
 import ThemeProvider from "@/components/common/ThemeProvider";
 import { ToastProvider } from "@/components/ui/ToastProvider";
 import { getCurrentUserLegalConsent } from "@/lib/api/legalConsent";
+import { isSessionRejected } from "@/lib/api/session";
 import { isDemoModeEnabled } from "@/lib/demo";
 import { isLegalConsentGateEnabled } from "@/lib/legal/consentGate";
 import { needsCurrentLegalConsent } from "@/lib/legal/consentStatus";
@@ -145,8 +146,14 @@ export default function Providers({ children }: { children: ReactNode }) {
       }
 
       try {
-        const { data: userData } = await supabase.auth.getUser();
-        const user = userData.user;
+        const { data: userData, error: userError } = await supabase.auth.getUser();
+        let user = userData.user;
+
+        // 네트워크 오류나 일시 장애는 로그아웃이 아니다. 저장된 세션으로 화면을 열고,
+        // 데이터 요청의 실패는 각 화면이 알린다.
+        if (!user && userError && !isSessionRejected(userError)) {
+          user = (await supabase.auth.getSession()).data.session?.user ?? null;
+        }
 
         if (isCancelled) return;
 

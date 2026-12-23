@@ -169,6 +169,20 @@ describe("account api", () => {
     vi.unstubAllGlobals();
   });
 
+  it("does not report a cross-origin rejection as a wrong password", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(Response.json({ code: "CROSS_ORIGIN" }, { status: 403 })),
+    );
+
+    await expect(deleteAccount({ password: "password123" })).rejects.toThrow(
+      "페이지를 새로고침한 뒤 다시 시도해주세요.",
+    );
+    expect(signOut).not.toHaveBeenCalled();
+
+    vi.unstubAllGlobals();
+  });
+
   it("throws when the delete route fails for another reason", async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 500 });
     vi.stubGlobal("fetch", fetchMock);

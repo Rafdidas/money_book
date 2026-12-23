@@ -1,3 +1,4 @@
+import { requireUser, toDataError } from "@/lib/api/session";
 import { supabase } from "@/lib/supabase/client";
 import type {
   FixedExpensePayment,
@@ -31,15 +32,7 @@ type FixedExpensePaymentUpdatePayload = Partial<
   Pick<FixedExpensePayment, "amount" | "payment_date" | "status" | "paid_at">
 >;
 
-const getCurrentUserId = async () => {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) throw new Error("로그인이 필요합니다.");
-
-  return user.id;
-};
+const getCurrentUserId = async () => (await requireUser()).id;
 
 export const createFixedExpenseRule = async (payload: FixedExpenseRulePayload) => {
   const userId = await getCurrentUserId();
@@ -53,7 +46,7 @@ export const createFixedExpenseRule = async (payload: FixedExpenseRulePayload) =
     .select()
     .single();
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 
   return data as FixedExpenseRule;
 };
@@ -77,7 +70,7 @@ export const createFixedExpensePayments = async (
     )
     .select();
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 
   return (data || []) as FixedExpensePayment[];
 };
@@ -91,7 +84,7 @@ export const getFixedExpenseRules = async () => {
     .eq("user_id", userId)
     .order("created_at", { ascending: false });
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 
   return (data || []) as FixedExpenseRule[];
 };
@@ -117,7 +110,7 @@ export const getFixedExpensePaymentsByRange = async (
 
   const { data, error } = await query;
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 
   return (data || []) as FixedExpensePayment[];
 };
@@ -136,7 +129,7 @@ export const updateFixedExpenseRule = async (
     .select()
     .single();
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 
   return data as FixedExpenseRule;
 };
@@ -156,7 +149,7 @@ export const updateFixedExpensePayments = async (
     .eq("user_id", userId)
     .select();
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 
   return (data || []) as FixedExpensePayment[];
 };
@@ -175,7 +168,7 @@ export const cancelFutureFixedExpensePayments = async (
     .gte("payment_date", fromDate)
     .select();
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 
   return (data || []) as FixedExpensePayment[];
 };
@@ -189,5 +182,5 @@ export const deleteFixedExpenseRule = async (id: string) => {
     .eq("id", id)
     .eq("user_id", userId);
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 };

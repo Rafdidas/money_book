@@ -139,7 +139,10 @@ describe("custom category API", () => {
       upsert: vi.fn(() => ({ select: vi.fn(() => ({ single })) })),
     });
 
-    await expect(saveCustomCategory("savings", "비상금")).rejects.toThrow("저장 실패");
+    await expect(saveCustomCategory("savings", "비상금")).rejects.toMatchObject({
+      message: "요청을 처리하지 못했습니다. 잠시 후 다시 시도해주세요.",
+      cause: { message: "저장 실패" },
+    });
   });
 
   it("deletes only the authenticated user's category", async () => {
@@ -159,7 +162,10 @@ describe("custom category API", () => {
       delete: vi.fn(() => ({ eq: vi.fn(() => ({ eq: secondEq })) })),
     });
 
-    await expect(deleteCustomCategory("category-1")).rejects.toThrow("삭제 실패");
+    await expect(deleteCustomCategory("category-1")).rejects.toMatchObject({
+      message: "요청을 처리하지 못했습니다. 잠시 후 다시 시도해주세요.",
+      cause: { message: "삭제 실패" },
+    });
   });
 
   it("requires authentication and propagates category query failures", async () => {
@@ -177,7 +183,10 @@ describe("custom category API", () => {
         })),
       })),
     }));
-    await expect(getRecentCustomCategories()).rejects.toThrow("조회 실패");
+    await expect(getRecentCustomCategories()).rejects.toMatchObject({
+      message: "요청을 처리하지 못했습니다. 잠시 후 다시 시도해주세요.",
+      cause: { message: "조회 실패" },
+    });
   });
 
   it("manages custom category favorites", async () => {

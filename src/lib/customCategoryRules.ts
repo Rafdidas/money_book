@@ -3,6 +3,8 @@ import type { CustomCategory, CustomCategoryType } from "@/lib/api/customCategor
 const normalizeCustomCategoryName = (name: string) => name.trim().toLocaleLowerCase("en-US");
 
 export const CUSTOM_CATEGORY_FAVORITE_LIMIT = 5;
+export const CUSTOM_CATEGORY_FAVORITE_LIMIT_MESSAGE =
+  "자주 쓰는 카테고리는 유형별로 5개까지 지정할 수 있습니다.";
 
 export const getCategoriesForType = (categories: CustomCategory[], type: CustomCategoryType) =>
   categories

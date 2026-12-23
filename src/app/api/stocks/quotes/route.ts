@@ -1,4 +1,8 @@
+import { createBoundedCache } from "@/lib/boundedCache";
+import { describeError } from "@/lib/errorLog";
+import { FscError } from "@/lib/fsc/errors";
 import { getFscDomesticStockQuote } from "@/lib/fsc/stock";
+import { CROSS_ORIGIN_FAILURE, isSameOriginRequest, readJsonObject } from "@/lib/security/request-guard";
 import { createClient } from "@/lib/supabase/server";
 import type { StockQuote } from "@/types/stock";
 
@@ -6,38 +10,43 @@ export const runtime = "nodejs";
 const MAX_QUOTE_SYMBOLS = 20;
 const QUOTE_FETCH_CONCURRENCY = 5;
 const QUOTE_CACHE_TTL = 1000 * 60 * 60 * 6;
+const NOT_FOUND_CACHE_TTL = 1000 * 60 * 10;
+const MAX_CACHE_SIZE = 500;
+const MAX_BODY_BYTES = 16 * 1024;
 
-type QuoteCacheEntry = {
-  quote: StockQuote;
-  expiresAt: number;
+const FAILURE_MESSAGES = {
+  NOT_FOUND: "최근 거래일 종가를 찾지 못했습니다.",
+  UPSTREAM_ERROR: "최근 종가를 가져오지 못했습니다. 잠시 후 다시 시도해주세요.",
 };
 
 type QuoteFailure = {
   symbol: string;
+  code: keyof typeof FAILURE_MESSAGES;
   message: string;
 };
 
-const quoteCache = new Map<string, QuoteCacheEntry>();
+const quoteCache = createBoundedCache<StockQuote>({ ttlMs: QUOTE_CACHE_TTL, maxSize: MAX_CACHE_SIZE });
+// 정상 조회했는데 결과가 없던 종목만 담는다. 일시 장애를 담으면 복구 뒤에도 실패로 보인다.
+const notFoundCache = createBoundedCache<true>({ ttlMs: NOT_FOUND_CACHE_TTL, maxSize: MAX_CACHE_SIZE });
 const pendingQuoteRequests = new Map<string, Promise<StockQuote>>();
 
 const getCachedDomesticStockQuote = async (symbol: string) => {
-  const now = Date.now();
   const cached = quoteCache.get(symbol);
+  if (cached) return cached;
 
-  if (cached?.expiresAt && cached.expiresAt > now) {
-    return cached.quote;
-  }
+  if (notFoundCache.get(symbol)) throw new FscError("NOT_FOUND");
 
   const pending = pendingQuoteRequests.get(symbol);
   if (pending) return pending;
 
   const quoteRequest = getFscDomesticStockQuote(symbol)
     .then((quote) => {
-      quoteCache.set(symbol, {
-        quote,
-        expiresAt: Date.now() + QUOTE_CACHE_TTL,
-      });
+      quoteCache.set(symbol, quote);
       return quote;
+    })
+    .catch((error: unknown) => {
+      if (describeError(error).code === "NOT_FOUND") notFoundCache.set(symbol, true);
+      throw error;
     })
     .finally(() => {
       pendingQuoteRequests.delete(symbol);
@@ -48,6 +57,12 @@ const getCachedDomesticStockQuote = async (symbol: string) => {
 };
 
 export async function POST(request: Request) {
+  // 다른 사이트가 보낸 요청은 세션 조회와 요청 제한 소모 전에 거절한다.
+  if (!isSameOriginRequest(request.headers, process.env.NEXT_PUBLIC_SITE_URL)) {
+    const { status, code, message } = CROSS_ORIGIN_FAILURE;
+    return Response.json({ message, code }, { status });
+  }
+
   try {
     const supabase = await createClient();
     const {
@@ -61,6 +76,11 @@ export async function POST(request: Request) {
       );
     }
 
+    const parsed = await readJsonObject(request, MAX_BODY_BYTES);
+    if (!parsed.ok) {
+      return Response.json({ message: parsed.message, code: parsed.code }, { status: parsed.status });
+    }
+
     // 한도(분당 30회)는 DB 함수에 고정되어 있다. 호출자가 값을 정하면 사용자가 RPC를
     // 직접 불러 카운터를 초기화할 수 있으므로 인자를 보내지 않는다.
     const { data: rateLimitRows, error: rateLimitError } = await supabase.rpc(
@@ -68,7 +88,8 @@ export async function POST(request: Request) {
     );
 
     if (rateLimitError) {
-      throw new Error(`종가 조회 요청 제한을 확인하지 못했습니다: ${rateLimitError.message}`);
+      console.error("stock-quotes-rate-limit-failed", describeError(rateLimitError));
+      return Response.json({ message: "잠시 후 다시 시도해주세요." }, { status: 500 });
     }
 
     const rateLimit = Array.isArray(rateLimitRows) ? rateLimitRows[0] : rateLimitRows;
@@ -82,7 +103,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const body = (await request.json()) as { symbols?: unknown };
+    const { body } = parsed;
     const symbols = Array.isArray(body.symbols)
       ? body.symbols
           .filter((symbol): symbol is string => typeof symbol === "string")
@@ -116,26 +137,24 @@ export async function POST(request: Request) {
           return;
         }
 
-        failures.push({
-          symbol: batch[resultIndex],
-          message:
-            result.reason instanceof Error
-              ? result.reason.message
-              : "최근 종가 조회에 실패했습니다.",
-        });
+        // 외부 API 문구나 환경 변수 이름이 섞일 수 있으므로 원래 메시지는 내보내지 않는다.
+        const reason = describeError(result.reason);
+        const code = reason.code === "NOT_FOUND" ? "NOT_FOUND" : "UPSTREAM_ERROR";
+        if (code === "UPSTREAM_ERROR") console.error("stock-quote-failed", reason);
+        failures.push({ symbol: batch[resultIndex], code, message: FAILURE_MESSAGES[code] });
       });
     }
 
     if (!quotes.length && failures.length) {
       return Response.json(
-        { message: failures[0].message, failures },
+        { message: failures[0].message, code: failures[0].code, failures },
         { status: 502 },
       );
     }
 
     return Response.json({ quotes, failures });
   } catch (error) {
-    console.error("stock-quotes-failed", error);
+    console.error("stock-quotes-failed", describeError(error));
     return Response.json(
       { message: "잠시 후 다시 시도해주세요." },
       { status: 500 },

@@ -26,10 +26,16 @@ vi.mock("@/lib/supabase/verify-password", () => ({ verifyPassword }));
 
 import { POST } from "./route";
 
-const requestWith = (body: unknown) =>
+const sameOrigin = {
+  host: "localhost",
+  origin: "http://localhost",
+  "content-type": "application/json",
+};
+
+const requestWith = (body: unknown, headers: Record<string, string> = sameOrigin) =>
   new Request("http://localhost/api/account/delete", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers,
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
 
@@ -160,5 +166,42 @@ describe("POST /api/account/delete", () => {
       ok: true,
       warning: "일부 데이터를 정리하지 못했습니다.",
     });
+  });
+
+  it.each([
+    ["다른 출처", { ...sameOrigin, origin: "https://evil.example" }],
+    ["Origin 없음", { host: "localhost", "content-type": "application/json" }],
+    ["null Origin", { ...sameOrigin, origin: "null" }],
+    ["cross-site", { ...sameOrigin, "sec-fetch-site": "cross-site" }],
+  ])("%s 요청은 세션을 조회하기 전에 403", async (_name, headers) => {
+    const response = await POST(requestWith({ password: "password123" }, headers as Record<string, string>));
+
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({ code: "CROSS_ORIGIN" });
+    expect(getUser).not.toHaveBeenCalled();
+    expect(deleteUser).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["잘못된 Content-Type", '{"password":"password123"}', { ...sameOrigin, "content-type": "text/plain" }, 415],
+    ["큰 본문", JSON.stringify({ password: "x".repeat(20_000) }), sameOrigin, 413],
+    ["잘못된 JSON", "{", sameOrigin, 400],
+  ])("%s은 비밀번호를 확인하지 않고 거절한다", async (_name, body, headers, status) => {
+    signedIn();
+
+    const response = await POST(requestWith(body, headers));
+
+    expect(response.status).toBe(status);
+    expect(verifyPassword).not.toHaveBeenCalled();
+    expect(deleteUser).not.toHaveBeenCalled();
+  });
+
+  it("틀린 비밀번호는 출처 거절과 다른 code를 쓴다", async () => {
+    signedIn();
+    verifyPassword.mockResolvedValue(false);
+
+    const response = await POST(requestWith({ password: "wrongpass1" }));
+
+    await expect(response.json()).resolves.toMatchObject({ code: "INVALID_PASSWORD" });
   });
 });
