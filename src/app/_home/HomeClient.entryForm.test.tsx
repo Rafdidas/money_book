@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEMO_EXPENSES_STORAGE_KEY } from "@/lib/demo";
 import HomeClient from "./HomeClient";
@@ -128,9 +129,9 @@ const allowance = customCategory("c3", "income", "용돈벌이", "2026-03-01T00:
 const waitForLoaded = () =>
   waitFor(() => expect(screen.queryByText("불러오는 중")).not.toBeInTheDocument());
 
-const setup = async (expenses: unknown[] = allEntries) => {
+const setup = async (expenses: unknown[] = allEntries, { strict = false } = {}) => {
   mocks.results.set("getExpensesByRange", () => expenses);
-  const { container } = render(<HomeClient />);
+  const { container } = render(<HomeClient />, strict ? { wrapper: StrictMode } : undefined);
   await waitForLoaded();
   mocks.calls.length = 0;
 
@@ -161,6 +162,33 @@ const setup = async (expenses: unknown[] = allEntries) => {
 };
 
 type View = Awaited<ReturnType<typeof setup>>;
+
+// 저장하지 않은 수정 입력. 저장된 food 값과 모든 칸이 다르다.
+const typeDraft = (view: View) => {
+  change(view.field("대카테고리 변경"), "income");
+  change(view.category(), "__custom__");
+  change(view.custom(), "용돈");
+  change(view.amount(), "7777");
+  change(view.memo(), "입력 중");
+  change(view.date(), "2026-03-20");
+};
+const expectDraft = (view: View) => {
+  expect(view.list()).toHaveValue("food");
+  expect(view.field("대카테고리 변경")).toHaveValue("income");
+  expect(view.category()).toHaveValue("__custom__");
+  expect(view.custom()).toHaveValue("용돈");
+  expect(view.amount()).toHaveValue("7,777");
+  expect(view.memo()).toHaveValue("입력 중");
+  expect(view.date()).toHaveValue("2026-03-20");
+};
+const expectStoredFood = (view: View) => {
+  expect(view.list()).toHaveValue("food");
+  expect(view.field("대카테고리 변경")).toHaveValue("expense");
+  expect(view.category()).toHaveValue("🍚식비");
+  expect(view.amount()).toHaveValue("3,000");
+  expect(view.memo()).toHaveValue("점심");
+  expect(view.date()).toHaveValue("2026-03-10");
+};
 
 const click = (element: Element) => fireEvent.click(element);
 const change = (element: Element, value: string) =>
@@ -519,16 +547,97 @@ describe("HomeClient 달력 선택과 입력 폼", () => {
     expectSelectedTab(view, "수입");
   });
 
-  it("수정 모드는 선택 항목을 유지하고 저장 전 값으로 다시 채운다", async () => {
+  it("수정 모드는 날짜를 바꿔도 입력 중이던 값을 모두 남긴다", async () => {
     const view = await setup();
     click(view.tab("수정"));
-    change(view.amount(), "7777");
+    typeDraft(view);
+
+    for (const date of [5, 11, 10]) {
+      click(view.day(date));
+      expectDraft(view);
+    }
+  });
+
+  it("StrictMode에서도 처음 채우고 날짜를 바꿔도 입력을 남긴다", async () => {
+    const view = await setup(allEntries, { strict: true });
+    click(view.tab("수정"));
+    expectStoredFood(view);
+    typeDraft(view);
 
     click(view.day(5));
 
-    expect(view.list()).toHaveValue("food");
-    expect(view.amount()).toHaveValue("3,000");
-    expect(view.date()).toHaveValue("2026-03-10");
+    expectDraft(view);
+  });
+
+  it.each([
+    [
+      "다른 항목을 골랐다가 돌아오면",
+      (view: View) => {
+        change(view.list(), "gift");
+        expect(view.amount()).toHaveValue("9,000");
+        change(view.list(), "food");
+      },
+    ],
+    [
+      "종류 탭을 바꿨다가 돌아오면",
+      (view: View) => {
+        click(view.tab("수입"));
+        expect(view.amount()).toHaveValue("50,000");
+        click(view.tab("지출"));
+        change(view.list(), "food");
+      },
+    ],
+    [
+      "추가 모드에 다녀오면",
+      (view: View) => {
+        click(view.tab("추가"));
+        click(view.tab("수정"));
+      },
+    ],
+  ])("%s 저장된 값으로 새로 채운다", async (_label, leaveAndReturn) => {
+    const view = await setup();
+    click(view.tab("수정"));
+    typeDraft(view);
+
+    leaveAndReturn(view);
+
+    expectStoredFood(view);
+  });
+
+  it.each([
+    ["내역 없는 달", [] as unknown[], ""],
+    ["다른 내역이 있는 달", [entry("april", "2026-04-02", "🍚식비", 400, "사월")], "400"],
+  ])("%s에 다녀오면 저장된 값으로 새로 채운다", async (_label, aprilEntries, aprilAmount) => {
+    const view = await setup([...allEntries, ...aprilEntries]);
+    click(view.tab("수정"));
+    typeDraft(view);
+
+    click(view.calendar().getByRole("button", { name: "다음 달" }));
+    await waitForLoaded();
+    expect(view.amount()).toHaveValue(aprilAmount);
+    click(view.calendar().getByRole("button", { name: "이전 달" }));
+    await waitForLoaded();
+    change(view.list(), "food");
+
+    expectStoredFood(view);
+  });
+
+  it.each([
+    ["내용이 같으면 입력을 남긴다", 400, "7,777"],
+    ["내용이 바뀌었으면 새로 채운다", 450, "450"],
+  ])("다시 불러온 항목의 %s", async (_label, reloadedAmount, expected) => {
+    const april = entry("april", "2026-04-02", "🍚식비", 400, "사월");
+    const view = await setup([...allEntries, april]);
+    click(view.tab("수정"));
+    let resolve: (value: unknown[]) => void = () => undefined;
+    mocks.results.set("getExpensesByRange", () => new Promise((done) => (resolve = done)));
+
+    click(view.calendar().getByRole("button", { name: "다음 달" }));
+    change(view.amount(), "7777");
+    await act(async () => resolve([...allEntries, { ...april, amount: reloadedAmount }]));
+    await waitForLoaded();
+
+    expect(view.amount()).toHaveValue(expected);
   });
 
   it("수정 모드에서 내역 없는 달로 가면 폼을 비우고 수정 모드를 유지한다", async () => {
@@ -563,6 +672,69 @@ describe("HomeClient 달력 선택과 입력 폼", () => {
     expect(view.amount()).toHaveValue("700");
     expect(view.memo()).toHaveValue("메모");
     expect(view.date()).toHaveValue("2026-04-01");
+  });
+});
+
+describe("HomeClient 수정 저장 뒤 폼", () => {
+  const useStorage = (isDemoMode: boolean) => {
+    mocks.appData.isDemoMode = isDemoMode;
+    window.localStorage.setItem(DEMO_EXPENSES_STORAGE_KEY, JSON.stringify(allEntries));
+  };
+
+  it.each([
+    ["데모", true],
+    ["비데모", false],
+  ])("%s 저장은 저장된 값을 보여주고 이후 입력도 남긴다", async (_label, isDemoMode) => {
+    useStorage(isDemoMode);
+    const view = await setup();
+    click(view.tab("수정"));
+    change(view.amount(), "7777");
+    change(view.category(), "__custom__");
+    change(view.custom(), "  병원  ");
+    change(view.memo(), "  저녁  ");
+    change(view.date(), "2026-03-12");
+
+    await submit(view, "수정 저장");
+
+    expect(view.calendar().getByRole("heading")).toHaveTextContent("2026.03.12 현황");
+    expect(view.list()).toHaveValue("food");
+    expect(view.amount()).toHaveValue("7,777");
+    expect(view.custom()).toHaveValue("병원");
+    expect(view.memo()).toHaveValue("저녁");
+    expect(view.date()).toHaveValue("2026-03-12");
+
+    change(view.amount(), "8888");
+    click(view.day(5));
+    expect(view.amount()).toHaveValue("8,888");
+    expect(view.date()).toHaveValue("2026-03-12");
+  });
+
+  it.each([
+    ["데모", true],
+    ["비데모", false],
+  ])("%s 저장한 내용이 그대로여도 다듬은 값으로 다시 채운다", async (_label, isDemoMode) => {
+    useStorage(isDemoMode);
+    const view = await setup();
+    click(view.tab("수정"));
+    change(view.memo(), "  점심  ");
+
+    await submit(view, "수정 저장");
+
+    expect(view.memo()).toHaveValue("점심");
+  });
+
+  it("저장에 실패한 뒤 날짜를 눌러도 입력이 남는다", async () => {
+    mocks.results.set("updateExpense", () => {
+      throw new Error("수정 실패 원인");
+    });
+    const view = await setup();
+    click(view.tab("수정"));
+    typeDraft(view);
+
+    await submit(view, "수정 저장");
+    click(view.day(5));
+
+    expectDraft(view);
   });
 });
 
