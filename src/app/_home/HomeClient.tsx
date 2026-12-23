@@ -1,7 +1,6 @@
 ﻿"use client";
 
 import {
-  type CSSProperties,
   useCallback,
   useEffect,
   useMemo,
@@ -19,7 +18,6 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DateField } from "@/components/ui/DateField";
-import { MultiSelect } from "@/components/ui/MultiSelect";
 import { Select, TextInput } from "@/components/ui/FormControl";
 import { Tabs } from "@/components/ui/Tabs";
 import { useToast } from "@/components/ui/ToastProvider";
@@ -68,20 +66,18 @@ import type {
 import { getDateMap } from "@/utils/calendar";
 import { formatDate } from "@/utils/date";
 import { formatIntegerInput, parseFormattedNumber } from "@/utils/numberInput";
-import CategoryPieChart from "./charts/CategoryPieChart";
+import CategoryRateCard from "./CategoryRateCard";
+import DashboardCalendarCard from "./DashboardCalendarCard";
+import DashboardDetailSection from "./DashboardDetailSection";
 import DashboardLoadError from "./DashboardLoadError";
 import DashboardScheduleCard from "./DashboardScheduleCard";
 import DashboardSummaryCards from "./DashboardSummaryCards";
-import DetailBulkActionBar from "./DetailBulkActionBar";
 import {
   getCategoryExpenseItems,
   getInlineCategoryOptions,
   getInlineEntryType,
-  getSortedDetailItems,
   toFixedExpenseItems,
   toSavingsExpenseItems,
-  type DetailSort,
-  type DetailSortKey,
 } from "./dashboardItems";
 import {
   buildFixedExpenseAccounts,
@@ -103,22 +99,13 @@ import {
 import {
   getDashboardMonthlySummary,
   getDashboardScheduleSummary,
-  getDetailFilterCategories,
-  getDetailFilterSummary,
 } from "./dashboardSummary";
-import {
-  getDetailBulkSelectionSummary,
-  getSelectableDetailIds,
-  pruneSelectedDetailIds,
-} from "./detailBulkDelete";
 import { getRecentCategoriesForType } from "./customCategories";
 import {
-  categoryChartColors,
   categoryOptions,
   customCategoryValue,
   defaultCategoryOptionsByType,
   savingsCategory,
-  weekdayLabels,
 } from "./constants";
 import type {
   ExpenseFormData,
@@ -133,7 +120,6 @@ import {
   encodeFixedExpenseMemo,
   encodeSavingsMemo,
   formatCompactWon,
-  formatCurrency,
   formatDetailDate,
   formatHeaderDate,
   formatWon,
@@ -143,13 +129,12 @@ import {
   getOpenEndedSavingsDate,
   getSavingsPaymentDates,
   getVisibleMemo,
-  isInvestmentItem,
-  isSavingsItem,
   isSavingsMaturityEditable,
   partitionSavingsItemsForMaturity,
   parseFixedExpenseMemo,
   parseSavingsMemo,
 } from "./utils";
+import { useDetailSelection } from "./useDetailSelection";
 
 // 누적액만 실패하면 화면과 저장 흐름은 유지하고, 틀린 금액 대신 null을 돌려준다.
 const loadSavingsPaidTotals = async (to: string) => {
@@ -226,13 +211,6 @@ export default function HomeClient() {
   const [isFixedExpenseDeleting, setIsFixedExpenseDeleting] = useState(false);
   const [isFixedExpenseSkipping, setIsFixedExpenseSkipping] = useState(false);
   const [openFixedExpensePauseMenuId, setOpenFixedExpensePauseMenuId] = useState("");
-  const [detailSort, setDetailSort] = useState<DetailSort>(null);
-  const [detailCategoryFilter, setDetailCategoryFilter] = useState<{
-    monthKey: string;
-    categories: string[];
-  }>({ monthKey: "", categories: [] });
-  const [selectedDetailIds, setSelectedDetailIds] = useState<Set<string>>(() => new Set());
-  const [isDetailBulkDeleting, setIsDetailBulkDeleting] = useState(false);
 
   const selectedDateKey = formatDate(selectedDate);
   const todayKey = formatDate(today);
@@ -590,70 +568,21 @@ export default function HomeClient() {
         }),
     [inlineEditListType, monthlyEditableExpenses],
   );
-  const detailCategoryOptions = useMemo(
-    () =>
-      getDetailFilterCategories(displayMonthlyExpenses).map((category) => ({
-        value: category,
-        label: category,
-      })),
-    [displayMonthlyExpenses],
-  );
-  const selectedDetailCategories = useMemo(() => {
-    if (detailCategoryFilter.monthKey !== selectedMonthStartKey) return [];
-    const available = new Set(detailCategoryOptions.map((option) => option.value));
-    return detailCategoryFilter.categories.filter((category) => available.has(category));
-  }, [detailCategoryFilter, detailCategoryOptions, selectedMonthStartKey]);
-  const detailItems = useMemo(
-    () => getSortedDetailItems(displayMonthlyExpenses, selectedDetailCategories, detailSort),
-    [detailSort, displayMonthlyExpenses, selectedDetailCategories],
-  );
-  const detailFilterSummary = useMemo(() => getDetailFilterSummary(detailItems), [detailItems]);
-  const selectableDetailIds = useMemo(
-    () => new Set(getSelectableDetailIds(detailItems, monthlyEditableExpenses)),
-    [detailItems, monthlyEditableExpenses],
-  );
-  const detailBulkSummary = useMemo(
-    () => getDetailBulkSelectionSummary(detailItems, selectedDetailIds),
-    [detailItems, selectedDetailIds],
-  );
-  const allSelectableDetailsSelected =
-    selectableDetailIds.size > 0 &&
-    [...selectableDetailIds].every((id) => selectedDetailIds.has(id));
-  const someSelectableDetailsSelected =
-    !allSelectableDetailsSelected &&
-    [...selectableDetailIds].some((id) => selectedDetailIds.has(id));
-
-  useEffect(() => {
-    setSelectedDetailIds((current) => {
-      const next = pruneSelectedDetailIds(current, selectableDetailIds);
-      return next.size === current.size ? current : next;
-    });
-  }, [selectableDetailIds]);
-
-  const handleDetailCategoryFilterChange = (categories: string[]) => {
-    setDetailCategoryFilter({ monthKey: selectedMonthStartKey, categories });
-    setSelectedDetailIds(new Set());
-  };
-  const handleDetailSort = (key: DetailSortKey) => {
-    setDetailSort((prev) => {
-      if (!prev || prev.key !== key) return { key, direction: "asc" };
-      if (prev.direction === "asc") return { key, direction: "desc" };
-      return null;
-    });
-  };
-  const handleDetailSelectionChange = (id: string, checked: boolean) => {
-    if (!selectableDetailIds.has(id)) return;
-
-    setSelectedDetailIds((current) => {
-      const next = new Set(current);
-      if (checked) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  };
-  const handleAllDetailSelectionChange = (checked: boolean) => {
-    setSelectedDetailIds(checked ? new Set(selectableDetailIds) : new Set());
-  };
+  const detailSelection = useDetailSelection({
+    displayMonthlyExpenses,
+    monthlyEditableExpenses,
+    selectedMonthStartKey,
+    isDemoMode,
+    expenses,
+    setExpenses,
+    onDeleted: (deletedIds) => {
+      if (inlineEditingId && deletedIds.has(inlineEditingId)) {
+        setInlineEditingId("");
+        setInlineFormMode("create");
+        resetInlineCreateForm();
+      }
+    },
+  });
 
   const selectedInlineExpense =
     inlineEditItems.find((item) => item.id === inlineEditingId) ?? null;
@@ -918,47 +847,6 @@ export default function HomeClient() {
       setInlineEditingId("");
       setInlineFormMode("create");
       resetInlineCreateForm();
-    }
-  };
-  const handleBulkDetailDelete = async () => {
-    const selectedItems = detailItems.filter(
-      (item) => selectedDetailIds.has(item.id) && selectableDetailIds.has(item.id),
-    );
-    if (!selectedItems.length) return;
-
-    const ids = selectedItems.map((item) => item.id);
-    const deletedIds = new Set(ids);
-    const summary = getDetailBulkSelectionSummary(selectedItems, deletedIds);
-    const confirmed = await confirm(`선택한 내역 ${summary.count}건을 삭제할까요?`, {
-      description: `합계 ${formatCurrency(summary.total)}의 내역이 삭제됩니다. 이 작업은 되돌릴 수 없습니다.`,
-      confirmText: "삭제",
-      cancelText: "취소",
-    });
-    if (!confirmed) return;
-
-    setIsDetailBulkDeleting(true);
-    try {
-      if (isDemoMode) {
-        const nextExpenses = expenses.filter((item) => !deletedIds.has(item.id));
-        writeDemoExpenses(nextExpenses);
-        setExpenses(nextExpenses);
-      } else {
-        await deleteExpenses(ids);
-        setExpenses((current) => current.filter((item) => !deletedIds.has(item.id)));
-      }
-
-      if (inlineEditingId && deletedIds.has(inlineEditingId)) {
-        setInlineEditingId("");
-        setInlineFormMode("create");
-        resetInlineCreateForm();
-      }
-      setSelectedDetailIds(new Set());
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "선택한 내역을 삭제하지 못했습니다.";
-      alert(message);
-    } finally {
-      setIsDetailBulkDeleting(false);
     }
   };
   const handleOverviewMonthChange = (offset: number) => {
@@ -2047,123 +1935,17 @@ export default function HomeClient() {
             <h3 className="main-common-title title--md">등록 / 수정</h3>
             <div className="row-group row-group--stretch row-group--gap-16">
               {/* 달력 */}
-              <Card as="div" className="overview-card main-overview--calendar-card column-group--center">
-                <div className="column-group column-group--gap-16">
-                  <div className="main-overview--section-header row-group row-group--center row-group--between">
-                    <h4 className="main-overview--title title--sm">
-                      {selectedDateKey.replaceAll("-", ".")} 현황
-                    </h4>
-                    <div className="main-overview--calendar-nav row-group row-group--center">
-                      <Button
-                        type="button"
-                        variant="subtle" size="sm" iconOnly
-                        aria-label="이전 달"
-                        onClick={() => handleOverviewMonthChange(-1)}
-                      >
-                        <AppIcon name="chevron_left" />
-                      </Button>
-                      <span className="label--lg">
-                        {currentYear}.{String(currentMonth + 1).padStart(2, "0")}
-                      </span>
-                      <Button
-                        type="button"
-                        variant="subtle" size="sm" iconOnly
-                        aria-label="다음 달"
-                        onClick={() => handleOverviewMonthChange(1)}
-                      >
-                        <AppIcon name="chevron_right" />
-                      </Button>
-                    </div>
-                  </div>
-                  <div className="main-overview--calendar">
-                    <div className="main-overview--weekday-row">
-                      {weekdayLabels.map((label) => (
-                        <span key={label} className="label--sm">
-                          {label}
-                        </span>
-                      ))}
-                    </div>
-                    <div className="main-overview--calendar-grid">
-                      {calendarDays.map((date) => {
-                        const key = formatDate(date);
-                        const isCurrentMonth = date.getMonth() === currentMonth;
-                        const isToday = key === formatDate(today);
-                        const isSelected = key === selectedDateKey;
-                        const hasEntries = Boolean(dayMap[key]);
-                        return (
-                          <button
-                            key={key}
-                            type="button"
-                            className={`main-overview--day body--sm ${!isCurrentMonth ? "is-muted" : ""} ${isToday ? "is-today" : ""} ${isSelected ? "is-selected" : ""}`}
-                            onClick={() => setSelectedDate(date)}
-                          >
-                            <span className="day-unit body--lg">{date.getDate()}</span>
-                            {hasEntries ? (
-                              <span className="main-overview--day-dot" />
-                            ) : null}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  <div className="main-overview--calendar-footer column-group column-group--gap-8">
-                    <div className="row-group row-group--center row-group--between">
-                      <span className="bodyBold--md">선택일</span>
-                      <strong className="bodyBold--md">
-                        {selectedCalendarItems.length}건
-                      </strong>
-                    </div>
-                    <ul className="calendar-content column-group column-group--gap-4">
-                      {selectedCalendarItems.map((item) => {
-                        const isIncome = item.type === "income";
-                        const isSavings = isSavingsItem(item);
-                        const isInvestment = isInvestmentItem(item);
-                        const isPaused = item.status === "cancelled";
-                        return (
-                          <li
-                            key={item.id}
-                            className="calendar-content--item row-group row-group--center row-group--gap-16"
-                          >
-                            <p className="calendar-content--sort">
-                              <Badge
-                                tone={
-                                  isInvestment
-                                    ? "violet"
-                                    : isSavings
-                                      ? "info"
-                                      : isIncome
-                                        ? "success"
-                                        : "danger"
-                                }
-                              >
-                                {isInvestment
-                                  ? "투자"
-                                  : isSavings
-                                    ? "저축"
-                                    : isIncome
-                                      ? "수입"
-                                      : "지출"}
-                              </Badge>
-                              {isPaused ? <Badge>일시정지</Badge> : null}
-                            </p>
-                            <div className="row-group row-group--center row-group--gap-8">
-                              <p className="calendar-content--num label--lg">
-                                {item.category}
-                              </p>
-                              <p className="calendar-content--num label--lg">
-                                {formatCurrency(item.amount)}
-                              </p>
-                            </div>
-                            <p className="calendar-content--num label--lg">
-                              {getVisibleMemo(item.memo) || "-"}
-                            </p>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                </div>
-              </Card>
+              <DashboardCalendarCard
+                selectedDateKey={selectedDateKey}
+                todayKey={todayKey}
+                currentYear={currentYear}
+                currentMonth={currentMonth}
+                calendarDays={calendarDays}
+                dayMap={dayMap}
+                items={selectedCalendarItems}
+                onMonthChange={handleOverviewMonthChange}
+                onDateSelect={setSelectedDate}
+              />
               {/* 입력, 수정 */}
               <Card as="div" className="overview-card main-overview--form-card column-group--center">
                 <div className="column-group column-group--gap-16">
@@ -2384,52 +2166,7 @@ export default function HomeClient() {
                 </div>
               </Card>
               {/* 카테고리 지출 비율 */}
-              <Card as="div" className="overview-card main-overview--category-rate-card column-group column-group--gap-16">
-                <div className="column-group column-group--gap-16">
-                  <h4 className="main-overview--title title--sm">카테고리 지출 비율</h4>
-                  <div className="graph-section">
-                    <CategoryPieChart items={categoryExpenseItems} />
-                  </div>
-                </div>
-                <div className="column-group column-group--gap-16">
-                  <ul className="content-rate column-group column-group--gap-16">
-                    {categoryExpenseItems.length ? (
-                      categoryExpenseItems.map((item, index) => (
-                        <li
-                          key={item.category}
-                          className="column-group column-group--gap-8"
-                          style={
-                            {
-                              "--content-rate": `${item.percentage}%`,
-                              "--content-rate-color":
-                                categoryChartColors[index % categoryChartColors.length],
-                            } as CSSProperties
-                          }
-                        >
-                          <div className="row-group row-group--center row-group--between">
-                            <span className="label--lg">{item.category}</span>
-                            <span className="bodyBold--md">
-                              {item.percentage.toFixed(1)}%
-                            </span>
-                          </div>
-                          <div
-                            className="content-rate--percentage"
-                            role="progressbar"
-                            aria-label={`${item.category} ${item.percentage.toFixed(1)}%`}
-                            aria-valuemin={0}
-                            aria-valuemax={100}
-                            aria-valuenow={Number(item.percentage.toFixed(1))}
-                          />
-                        </li>
-                      ))
-                    ) : (
-                      <li className="content-rate--empty label--md">
-                        이번 달 지출 내역이 없습니다.
-                      </li>
-                    )}
-                  </ul>
-                </div>
-              </Card>
+              <CategoryRateCard items={categoryExpenseItems} />
             </div>
             <h3 className="main-common-title title--md">특수지출</h3>
             <div className="row-group row-group--stretch row-group--gap-16">
@@ -2997,204 +2734,7 @@ export default function HomeClient() {
           </div>
           {/* 전체 정보 */}
           <h3 className="main-common-title title--md">상세내용</h3>
-          <div className="main-detail">
-            <div className="detail-filter">
-              <MultiSelect
-                ariaLabel="상세내용 분류 필터"
-                options={detailCategoryOptions}
-                value={selectedDetailCategories}
-                onValueChange={handleDetailCategoryFilterChange}
-                placeholder="전체 분류"
-                emptyText="일치하는 분류가 없습니다."
-              />
-              <p className="detail-filter__summary" aria-live="polite">
-                <span>
-                  총 <strong>{detailFilterSummary.count.toLocaleString()}</strong>건
-                </span>
-                <span className="detail-filter__income">
-                  수입 <strong>{formatWon(detailFilterSummary.income)}</strong>
-                </span>
-                <span className="detail-filter__expense">
-                  지출 <strong>{formatWon(detailFilterSummary.expense)}</strong>
-                </span>
-                {detailFilterSummary.savings ? (
-                  <span className="detail-filter__savings">
-                    저축 <strong>{formatWon(detailFilterSummary.savings)}</strong>
-                  </span>
-                ) : null}
-              </p>
-            </div>
-            <div className="row-group row-group--flex row-group--top row-group--gap-16">
-              <div className="table--wrap">
-                <table className="table detail-table">
-                  <colgroup>
-                    <col style={{ width: "48px" }} />
-                    <col style={{ width: "14%" }} />
-                    <col style={{ width: "14%" }} />
-                    <col style={{ width: "19%" }} />
-                    <col style={{ width: "29%" }} />
-                    <col style={{ width: "19%" }} />
-                  </colgroup>
-                  <thead>
-                    <tr>
-                      <th className="detail-table__selection">
-                        <Checkbox
-                          checked={allSelectableDetailsSelected}
-                          indeterminate={someSelectableDetailsSelected}
-                          disabled={selectableDetailIds.size === 0 || isDetailBulkDeleting}
-                          onChange={handleAllDetailSelectionChange}
-                          className="checkbox--compact"
-                        >
-                          <span className="detail-table__a11y-label">삭제 가능한 내역 전체 선택</span>
-                        </Checkbox>
-                      </th>
-
-                      <th>
-                        <div className="row-group row-group--center row-group--gap-4">
-                          카테고리
-                          <button
-                            type="button"
-                            className="sort-btn"
-                            aria-label="카테고리 정렬"
-                            onClick={() => handleDetailSort("category")}
-                          >
-                            <AppIcon name="unfold_more" />
-                          </button>
-                        </div>
-                      </th>
-                      <th>
-                        <div className="row-group row-group--center row-group--gap-4">
-                          종류
-                          <button
-                            type="button"
-                            className="sort-btn"
-                            aria-label="종류 정렬"
-                            onClick={() => handleDetailSort("type")}
-                          >
-                            <AppIcon name="unfold_more" />
-                          </button>
-                        </div>
-                      </th>
-                      <th>
-                        <div className="row-group row-group--center row-group--gap-4">
-                          금액
-                          <button
-                            type="button"
-                            className="sort-btn"
-                            aria-label="금액 정렬"
-                            onClick={() => handleDetailSort("amount")}
-                          >
-                            <AppIcon name="unfold_more" />
-                          </button>
-                        </div>
-                      </th>
-                      <th>
-                        <div className="row-group row-group--center row-group--gap-4">
-                          내용
-                          <button
-                            type="button"
-                            className="sort-btn"
-                            aria-label="내용 정렬"
-                            onClick={() => handleDetailSort("memo")}
-                          >
-                            <AppIcon name="unfold_more" />
-                          </button>
-                        </div>
-                      </th>
-                      <th>
-                        <div className="row-group row-group--center row-group--gap-4">
-                          날짜
-                          <button
-                            type="button"
-                            className="sort-btn"
-                            aria-label="날짜 정렬"
-                            onClick={() => handleDetailSort("date")}
-                          >
-                            <AppIcon name="unfold_more" />
-                          </button>
-                        </div>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {detailItems.length ? (
-                      detailItems.map((item) => {
-                        const isIncome = item.type === "income";
-                        const isSavings = isSavingsItem(item);
-                        const isInvestment = isInvestmentItem(item);
-                        const isPaused = item.status === "cancelled";
-                        const isSelectable = selectableDetailIds.has(item.id);
-                        return (
-                          <tr key={item.id}>
-                            <td className="detail-table__selection">
-                              <Checkbox
-                                checked={selectedDetailIds.has(item.id)}
-                                disabled={!isSelectable || isDetailBulkDeleting}
-                                onChange={(checked) => handleDetailSelectionChange(item.id, checked)}
-                                className="checkbox--compact"
-                              >
-                                <span className="detail-table__a11y-label">
-                                  {isSelectable
-                                    ? `${item.category} ${formatDetailDate(item.date)} 내역 선택`
-                                    : "정기 항목은 해당 관리 메뉴에서 변경해주세요"}
-                                </span>
-                              </Checkbox>
-                            </td>
-
-                            <td>{item.category}</td>
-                            <td>
-                              <Badge
-                                tone={
-                                  isInvestment
-                                    ? "violet"
-                                    : isSavings
-                                      ? "info"
-                                      : isIncome
-                                        ? "success"
-                                        : "danger"
-                                }
-                              >
-                                {isInvestment
-                                  ? "투자"
-                                  : isSavings
-                                    ? "저축"
-                                    : isIncome
-                                      ? "수입"
-                                      : "지출"}
-                              </Badge>
-                              {isPaused ? (
-                                <Badge className="recurring-status">일시정지</Badge>
-                              ) : null}
-                            </td>
-                            <td>{formatCurrency(item.amount)}</td>
-                            <td>{getVisibleMemo(item.memo) || "-"}</td>
-                            <td>{formatDetailDate(item.date)}</td>
-                          </tr>
-                        );
-                      })
-                    ) : (
-                      <tr>
-                        <td colSpan={6}>이번 달 내역이 없습니다.</td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-              {/* <div className="card">
-                <div className="empty title--lg">데이터 추가 예정</div>
-              </div> */}
-            </div>
-            {detailBulkSummary.count > 0 ? (
-              <DetailBulkActionBar
-                count={detailBulkSummary.count}
-                total={detailBulkSummary.total}
-                isDeleting={isDetailBulkDeleting}
-                onClear={() => setSelectedDetailIds(new Set())}
-                onDelete={handleBulkDetailDelete}
-              />
-            ) : null}
-
-          </div>
+          <DashboardDetailSection {...detailSelection} />
         </section>
         )}
       </main>

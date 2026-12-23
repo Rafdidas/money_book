@@ -1,3 +1,15 @@
+# 2026-12-23 대시보드 표시 영역 분리 (동작 변화 없음)
+
+**변경:** `refactor/stage-5-2a-display-sections` 브랜치. 새 의존성, DB, SCSS 변경 없음.
+
+- `HomeClient.tsx`에서 `DashboardCalendarCard.tsx`, `CategoryRateCard.tsx`, `DashboardDetailSection.tsx`와 상세 내역 상태·계산·핸들러 훅 `useDetailSelection.ts`를 분리(3,332줄 → 2,872줄).
+- 훅은 HomeClient에서 호출해 로딩 실패로 본문이 언마운트돼도 정렬이 유지됨. 선택 삭제 뒤 입력 폼 초기화는 `onDeleted` 콜백으로 연결.
+- effect를 옮겨 온 `useDetailSelection.ts`를 `eslint.config.mjs`의 `set-state-in-effect` 경고 목록에 추가.
+
+**검증:** 새 테스트 `HomeClient.sections.test.tsx` 21건이 옮기기 전 코드와 옮긴 뒤 코드에서 수정 없이 통과. 고정 날짜·데이터의 렌더 HTML을 전후 비교해 애니메이션 중간값(opacity·filter·transform) 외 차이 없음(비교 파일은 남기지 않음). `npx eslint src next.config.ts e2e` 오류 0, 경고 11. `npx tsc --noEmit` 통과. vitest(`--no-experimental-webstorage`, `.claude/**` 제외) 641/641. `npm run build` 통과. 더미 Supabase 값의 `next start`에서 전체 E2E 54/54(데스크톱·모바일). 전후 화면 캡처 비교와 로그인 상태의 화면 확인은 하지 않았습니다.
+
+**남은 일:** 5-2의 2차(내역 추가/수정), 3차(적금·고정지출) 분리. 선택 삭제의 합계는 수입과 지출을 구분 없이 더함(기존 동작).
+
 # 2026-12-23 대시보드 조회 실패 안내
 
 **변경:** `fix/dashboard-load-error` 브랜치. 새 의존성, DB, SCSS 변경 없음.
