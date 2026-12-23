@@ -45,10 +45,12 @@ describe("demo custom category storage", () => {
   });
 
   it("writes categories and clears them with demo reset", () => {
-    writeDemoCustomCategories([category]);
+    const savedCategory = { ...category, isFavorite: false };
+
+    writeDemoCustomCategories([savedCategory]);
 
     expect(JSON.parse(window.localStorage.getItem(DEMO_CUSTOM_CATEGORIES_STORAGE_KEY) ?? "null")).toEqual([
-      category,
+      savedCategory,
     ]);
 
     clearDemoMode();

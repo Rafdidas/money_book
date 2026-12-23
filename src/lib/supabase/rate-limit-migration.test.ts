@@ -12,8 +12,12 @@ const fixedPolicyMigration = readdirSync(migrationsDir).find((name) =>
   name.endsWith("_fix_stock_quote_rate_limit_fixed_policy.sql"),
 );
 
+// Windows 체크아웃(core.autocrlf)은 CRLF라서 줄바꿈을 LF로 맞춘 뒤 검사한다.
 const sql = () =>
-  readFileSync(path.join(migrationsDir, fixedPolicyMigration ?? "missing.sql"), "utf8");
+  readFileSync(path.join(migrationsDir, fixedPolicyMigration ?? "missing.sql"), "utf8").replace(
+    /\r\n/g,
+    "\n",
+  );
 
 const functionBody = (source: string, signature: string) => {
   const start = source.indexOf(`function ${signature}`);

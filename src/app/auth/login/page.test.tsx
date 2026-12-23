@@ -22,7 +22,7 @@ const user = { id: "user-1", email: "hong@example.com" };
 const submitLogin = () => {
   fireEvent.change(screen.getByLabelText("이메일"), { target: { value: user.email } });
   fireEvent.change(screen.getByLabelText("비밀번호"), { target: { value: "test-password" } });
-  fireEvent.click(screen.getByRole("button", { name: "로그인", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: "로그인" }));
 };
 
 describe("LoginPage", () => {
@@ -60,7 +60,7 @@ describe("LoginPage", () => {
     submitLogin();
     expect(await screen.findByRole("alert")).toHaveTextContent("이메일 또는 비밀번호를 확인해주세요.");
     expect(screen.getByLabelText("이메일")).toHaveValue(user.email);
-    expect(screen.getByRole("button", { name: "로그인", exact: true })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "로그인" })).toBeEnabled();
     expect(alert).not.toHaveBeenCalled();
   });
 
@@ -69,7 +69,7 @@ describe("LoginPage", () => {
     render(<LoginPage />);
     submitLogin();
     expect(await screen.findByRole("alert")).toHaveTextContent("연결 상태를 확인한 뒤 다시 시도해주세요.");
-    expect(screen.getByRole("button", { name: "로그인", exact: true })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "로그인" })).toBeEnabled();
     expect(replace).not.toHaveBeenCalled();
   });
 

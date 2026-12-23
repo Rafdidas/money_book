@@ -1,3 +1,19 @@
+# 2026-12-23 보안 개선 1단계: Next 16.5.3, lock 정리, CI
+
+**변경:** `security/stage-1-baseline` 브랜치(커밋·푸시·배포 안 함). `next`와 `eslint-config-next`를 16.5.3으로 올렸고, 전이 의존성 `sharp` 0.35.6, `postcss` 8.5.23, `nanoid` 3.3.20, `immutable` 5.2.1, `source-map-js` 1.3.0, `baseline-browser-mapping` 2.11.46으로 올렸습니다. `package-lock.json`에 빠져 있던 `@emnapi/core`·`@emnapi/runtime` 1.11.1을 채웠습니다. CRLF 체크아웃에서 실패하던 `rate-limit-migration.test.ts`와 `login/page.test.tsx`, `demo.test.ts`의 타입 오류를 고쳤습니다(마이그레이션 SQL은 그대로). `.github/workflows/ci.yml`을 추가했습니다(audit, lint, typecheck, test, build, Node 24). `eslint-plugin-react-hooks` 7.1.1이 기존 코드에서 새로 잡는 `set-state-in-effect` 11건은 해당 5개 파일만 경고로 낮췄습니다(`eslint.config.mjs`).
+
+**검증:** `npm ci` 통과(4번 중 2번은 `node_modules` 파일 EBUSY 잠금으로 실패, 점유 프로세스는 확인하지 못했고 재시도로 통과). `npm audit --omit=dev` 0건. `npx eslint src next.config.ts` 오류 0, 경고 11. `npx tsc --noEmit` 통과. vitest(`--no-experimental-webstorage`, `.claude/**` 제외) 291/291 통과. `npm run build` 통과. Docker `node:24-slim`(Linux, Node 24.24.0, npm 11.21.3)의 깨끗한 사본에서 `npm ci`, audit, lint, typegen+tsc, vitest 291/291, build 모두 통과(GitHub Actions에서 실행한 것은 아닙니다). 빌드와 E2E는 더미 Supabase 값으로 실행했습니다. `npm run lint`는 로컬에서 추적되지 않는 `.claude/` 파일 때문에 실패합니다. E2E는 28/30 통과(첫 실행은 27/30). 남은 2건(`public-auth-demo.spec.ts`의 저축·투자 테스트, 데스크톱·모바일)은 변경 전 `HEAD`(Next 16.2.11)에서도 같게 실패합니다. 첫 실행의 나머지 1건(모바일 토스트)은 개발 서버의 `Compiling...` 표시가 `role="status"`로 겹친 타이밍 문제로, 재실행에서 통과했습니다. 그래서 E2E는 CI에 넣지 않았습니다.
+
+**남은 일:** `next dev`(16.5)는 시작할 때마다 `AGENTS.md`의 관리 블록을 다시 써서 한국어 안내 문단을 지우고 업그레이드 안내 블록을 덧붙입니다. E2E 뒤에는 원본으로 복원했습니다. 끄려면 `agentRules: false`와 `experimental.agentUpgrade: false`를 검토하거나, 한국어 문단을 관리 블록 밖으로 옮겨야 합니다. 저축·투자 E2E는 유형 토글이 `role="tab"`인데 `button`으로 찾고 있어 갱신이 필요합니다. 경고로 낮춘 effect 11건 정리. 개발 의존성 audit 19건(critical 2, high 6, moderate 11). CI 첫 실행 확인.
+
+# 2026-12-22 보안 감사: 6건 운영 배포
+
+**변경:** `20261106000000` 마이그레이션을 운영 DB에 적용한 뒤(함수 2개, anon 실행 불가, authenticated 실행 가능 확인) `security/audit-fixes`를 `main`에 fast-forward 병합해 `6b578b5`를 배포했습니다.
+
+**검증:** Vercel 배포 성공, `monibuk.com`이 새 번들(해시 토큰 `setSession` 제거, 복구 신호 추가)을 제공함을 확인. 공개 페이지 200, 비로그인 `/app`은 로그인으로 이동, 탈퇴와 주가 API는 비로그인 401. HSTS는 `max-age=63072000` 한 번만 전송. 운영 메일 템플릿과 Redirect URL 설정도 확인했습니다.
+
+**남은 일:** 운영에서 로그인해 쿠키 Secure와 만료, 재설정 메일, 종가 업데이트 확인. 두 인자 `take_stock_quote_rate_limit` 래퍼를 삭제하는 후속 마이그레이션. 미확정 5건(NV-2, 8~11). `npm ci` lock 파일 불일치. 이 기록은 배포 후 작성해 아직 커밋하지 않았습니다.
+
 # 2026-12-22 보안 감사: 고친 6건 로컬 동작 확인
 
 **변경:** HSTS `max-age`를 1년에서 2년으로 변경(`next.config.ts`). 그 외 앱 코드 변경 없음. 저장소 밖의 임시 사본(프로덕션 빌드, 로컬 HTTPS)과 로컬 Supabase, Chromium으로 NV-1, 3, 4, 5, 6, 7을 실제로 실행해 확인했습니다. 운영 DB와 외부 API는 호출하지 않았고 임시 환경은 삭제했습니다.

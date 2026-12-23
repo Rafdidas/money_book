@@ -5,6 +5,18 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
+  // eslint-plugin-react-hooks 7.1(eslint-config-next 16.5)이 새로 잡아내는 기존 코드입니다.
+  // effect를 고치기 전까지 아래 파일만 경고로 두고, 다른 파일에서는 계속 오류입니다.
+  {
+    files: [
+      "src/app/_home/HomeClient.tsx",
+      "src/app/app/analysis/page.tsx",
+      "src/app/app/inquiries/page.tsx",
+      "src/app/app/invest/page.tsx",
+      "src/lib/hooks/useCustomCategories.ts",
+    ],
+    rules: { "react-hooks/set-state-in-effect": "warn" },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:
