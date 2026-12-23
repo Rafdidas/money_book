@@ -5,6 +5,7 @@ import {
   NOW,
   apiNames,
   deferred,
+  eco,
   fillNewStock,
   holdings,
   installHarness,
@@ -13,11 +14,13 @@ import {
   keys,
   mocks,
   network,
+  quote,
   quotes,
   samsungIsa,
   screenOf,
   setup,
   stock,
+  storedJson,
   tick,
 } from "./investPageHarness";
 
@@ -63,9 +66,9 @@ describe("종가 요청 횟수", () => {
   });
 
   it.each([
-    ["12시간 안", NOW.getTime(), [["005930"]]],
-    ["갱신 기록 없음(이어서 전체 자동 요청)", null, [["005930"], ALL]],
-  ])("수정 저장 때 요청 (%s)", async (_, lastRefresh, expected) => {
+    ["12시간 안", NOW.getTime()],
+    ["갱신 기록 없음(자동 요청 실패 뒤)", null],
+  ])("수정 저장 때는 그 종목만 요청한다 (%s)", async (_, lastRefresh) => {
     network.quotes = () => json({}, false);
     mocks.results.set("updateInvestmentStock", () => ({ ...samsungIsa, quantity: 1 }));
     const view = await setup({ stocks: holdings, lastRefresh });
@@ -73,20 +76,19 @@ describe("종가 요청 횟수", () => {
     await view.click(view.submit());
     await tick(1000);
 
-    expect(quoteRequests()).toEqual(expected);
+    expect(quoteRequests()).toEqual([["005930"]]);
   });
 
   it.each([
-    ["12시간 안", NOW.getTime(), []],
-    ["갱신 기록 없이 종목 수가 줄면", null, [["005930"]]],
-  ])("삭제는 %s 남은 종목으로만 요청한다", async (_, lastRefresh, expected) => {
+    ["12시간 안", NOW.getTime()],
+    ["갱신 기록 없음(자동 요청 실패 뒤)", null],
+  ])("삭제는 요청하지 않는다 (%s)", async (_, lastRefresh) => {
     network.quotes = () => json({}, false);
     const view = await setup({ stocks: [samsungIsa, kakao], lastRefresh });
     await view.click(view.purchaseButton(0, "삭제"));
     await tick(1000);
 
-    expect(quoteRequests()).toHaveLength(expected.length);
-    expect(quoteRequests()).toEqual(expected.length ? [["035720"]] : []);
+    expect(quoteRequests()).toEqual([]);
   });
 
   it("12시간 안에 새 종목을 추가하면 그 종목만 한 번 요청한다", async () => {
@@ -116,7 +118,7 @@ describe("종가 요청 횟수", () => {
     expect(apiNames()).toEqual(["getInvestmentStocks", "getInvestmentAccountLimits"]);
   });
 
-  it("계정이 바뀌면 불러온 다음, 직전 종목으로 요청하고 새 종목으로 다시 요청하지 않는다", async () => {
+  it("계정이 바뀌면 직전 종목이 아니라 새로 불러온 종목으로 한 번 요청한다", async () => {
     const view = await setup({ stocks: holdings });
     mocks.results.set("getInvestmentStocks", () => [kakao]);
     mocks.appData.displayEmail = "other@example.com";
@@ -126,7 +128,7 @@ describe("종가 요청 횟수", () => {
     expect(mocks.calls).toEqual([
       ["getInvestmentStocks"],
       ["getInvestmentAccountLimits", 2026],
-      ["fetch:quotes", ALL],
+      ["fetch:quotes", ["035720"]],
     ]);
   });
 
@@ -164,6 +166,196 @@ describe("종가 요청 횟수", () => {
     const view = screenOf(container);
     await view.search("삼성");
     expect(searchRequests()).toHaveLength(1);
+  });
+});
+
+describe("자동 새로고침과 마지막 성공 시각", () => {
+  const HOUR = 1000 * 60 * 60;
+  const STALE = NOW.getTime() - 13 * HOUR;
+  const FRESH = NOW.getTime() - HOUR;
+  const lastSuccess = () => window.localStorage.getItem(keys.refresh());
+  const savedSamsung = stock("n", "005930", "삼성전자", 3, 50000, null);
+  const fail = () => {
+    network.quotes = () => json({}, false);
+  };
+  const succeed = () => {
+    network.quotes = (symbols) => json({ quotes: symbols.map((symbol) => quote(symbol, 1, 0, 0)) });
+  };
+  const add = async (view: View) => {
+    await fillNewStock(view);
+    await view.click(view.submit());
+    await tick(1000);
+  };
+  const changeToSamsung = async (view: View) => {
+    await view.click(view.purchaseButton(0, "수정"));
+    await view.click(view.get(".autocomplete__clear"));
+    await view.search("삼성");
+    await view.click(view.get("button.autocomplete__item"));
+    view.type(view.quantity(), "3");
+    view.type(view.price(), "50000");
+    await view.click(view.submit());
+  };
+
+  it("자동 요청이 실패한 뒤에는 추가, 수정, 삭제로 전체를 다시 요청하지 않는다", async () => {
+    fail();
+    mocks.results.set("createInvestmentStock", () => savedSamsung);
+    mocks.results.set("updateInvestmentStock", () => savedSamsung);
+    const view = await setup({
+      stocks: [kakao, eco],
+      storedQuotes: null,
+      lastRefresh: null,
+      keepCalls: true,
+    });
+    expect(quoteRequests()).toEqual([["035720", "247540"]]);
+    expect(mocks.alert).toHaveBeenCalledTimes(1);
+
+    mocks.calls.length = 0;
+    mocks.alert.mockClear();
+    await add(view);
+    expect(quoteRequests()).toEqual([["005930"]]);
+    expect(mocks.alert).toHaveBeenCalledTimes(1);
+
+    mocks.calls.length = 0;
+    await view.click(view.purchaseButton(0, "수정"));
+    await view.click(view.submit());
+    await tick(1000);
+    expect(quoteRequests()).toEqual([["005930"]]);
+
+    mocks.calls.length = 0;
+    await view.click(view.purchaseButton(0, "삭제"));
+    await tick(1000);
+    expect(quoteRequests()).toEqual([]);
+    expect(lastSuccess()).toBeNull();
+  });
+
+  it("빈 계정에서 첫 종목을 추가하면 한 번 요청하고 시각을 남긴다", async () => {
+    mocks.results.set("createInvestmentStock", () => savedSamsung);
+    const view = await setup({ lastRefresh: null });
+    await add(view);
+
+    expect(quoteRequests()).toEqual([["005930"]]);
+    expect(lastSuccess()).toBe(String(NOW.getTime() + 150));
+  });
+
+  it.each([
+    ["12시간 안의 기록", FRESH, [kakao]],
+    ["자동 요청이 실패한 옛 기록", STALE, [kakao]],
+    ["기록 없음", null, [kakao]],
+    ["이미 있는 종목 추가 매수", STALE, [samsungIsa, kakao]],
+  ])("일부 종목만 요청한 성공은 시각을 바꾸지 않는다: %s", async (_, lastRefresh, stocks) => {
+    fail();
+    mocks.results.set("createInvestmentStock", () => savedSamsung);
+    const view = await setup({ stocks, lastRefresh });
+    succeed();
+    await add(view);
+
+    expect(quoteRequests()).toEqual([["005930"]]);
+    expect(lastSuccess()).toBe(lastRefresh === null ? null : String(lastRefresh));
+  });
+
+  it("보유 종목이 하나일 때 그 종목을 추가 매수하면 시각을 남긴다", async () => {
+    fail();
+    mocks.results.set("createInvestmentStock", () => savedSamsung);
+    const view = await setup({ stocks: [samsungIsa], lastRefresh: STALE });
+    succeed();
+    await add(view);
+
+    expect(quoteRequests()).toEqual([["005930"]]);
+    expect(lastSuccess()).toBe(String(NOW.getTime() + 150));
+  });
+
+  it.each([
+    ["하나뿐인 종목을 바꾸면 남긴다", [kakao], true],
+    ["다른 종목을 같은 종목으로 합치면 남긴다", [kakao, samsungIsa], true],
+    ["다른 종목이 남으면 남기지 않는다", [kakao, eco], false],
+  ])("수정으로 종목을 바꿀 때 %s", async (_, stocks, recorded) => {
+    fail();
+    mocks.results.set("updateInvestmentStock", () => ({ ...savedSamsung, id: kakao.id }));
+    const view = await setup({ stocks, lastRefresh: STALE });
+    succeed();
+    await changeToSamsung(view);
+
+    expect(quoteRequests()).toEqual([["005930"]]);
+    expect(lastSuccess()).toBe(String(recorded ? NOW.getTime() + 150 : STALE));
+  });
+
+  it("저장하는 동안 다른 종목이 삭제되면 남은 종목을 기준으로 남긴다", async () => {
+    const save = deferred();
+    mocks.results.set("createInvestmentStock", () => save.promise);
+    const view = await setup({ stocks: [kakao] });
+    window.localStorage.removeItem(keys.refresh());
+    await fillNewStock(view);
+    await view.click(view.submit());
+    await view.click(view.purchaseButton(0, "삭제"));
+    save.resolve(savedSamsung);
+    await tick(1000);
+
+    expect(quoteRequests()).toEqual([["005930"]]);
+    expect(lastSuccess()).toBe(String(NOW.getTime() + 150));
+  });
+
+  it("21개 이상이면 20개씩 한 번만 요청하고, 추가 매수는 그 종목만 요청한다", async () => {
+    const many = Array.from({ length: 25 }, (_, index) =>
+      stock(`s${index}`, `S${index}`, `종목${index}`, 1, 100, null),
+    );
+    const symbols = many.map((item) => item.symbol);
+    network.quotes = (batch) => (batch[0] === "S20" ? json({}, false) : json({ quotes: [] }));
+    mocks.results.set("createInvestmentStock", () => savedSamsung);
+    const view = await setup({ stocks: many, lastRefresh: null, keepCalls: true });
+    expect(quoteRequests()).toEqual([symbols.slice(0, 20), symbols.slice(20)]);
+    expect(lastSuccess()).toBeNull();
+
+    mocks.calls.length = 0;
+    succeed();
+    await add(view);
+    expect(quoteRequests()).toEqual([["005930"]]);
+    expect(lastSuccess()).toBeNull();
+  });
+
+  it("새로고침 버튼은 전체를 한 번 요청하고 시각을 남긴다", async () => {
+    fail();
+    const view = await setup({ stocks: holdings, lastRefresh: STALE });
+    mocks.calls.length = 0;
+    succeed();
+    await view.click(view.refreshButton());
+    await tick(1000);
+
+    expect(quoteRequests()).toEqual([ALL]);
+    expect(lastSuccess()).toBe(String(NOW.getTime()));
+  });
+
+  it("계정을 바꾸는 동안에는 요청하지 않고, 새 계정의 종목만 새 키에 남긴다", async () => {
+    fail();
+    const view = await setup({ stocks: holdings, lastRefresh: STALE });
+    succeed();
+    const load = deferred();
+    mocks.results.set("getInvestmentStocks", () => load.promise);
+    mocks.appData.displayEmail = "other@example.com";
+    view.rerenderPage();
+    await tick(1000);
+    expect(quoteRequests()).toEqual([]);
+    expect(window.localStorage.getItem(keys.refresh("other@example.com"))).toBeNull();
+
+    load.resolve([kakao]);
+    await tick(1000);
+    expect(quoteRequests()).toEqual([["035720"]]);
+    expect(Object.keys(storedJson(keys.quotes("other@example.com")))).toContain("035720");
+    expect(window.localStorage.getItem(keys.refresh("other@example.com"))).not.toBeNull();
+    expect(lastSuccess()).toBe(String(STALE));
+  });
+
+  it("StrictMode에서 자동 요청이 실패해도 한 번만 요청한다", async () => {
+    fail();
+    mocks.results.set("getInvestmentStocks", () => holdings);
+    const { default: InvestPage } = await import("./page");
+    render(
+      <StrictMode>
+        <InvestPage />
+      </StrictMode>,
+    );
+    await tick(1000);
+
+    expect(quoteRequests()).toEqual([ALL]);
   });
 });
 

@@ -104,9 +104,9 @@ describe("추가", () => {
   });
 
   it.each([
-    ["응답이 늦으면 자동 갱신도 겹쳐 요청한다", true, 2],
-    ["바로 응답하면 한 번만 요청한다", false, 1],
-  ])("갱신 기록 없이 첫 종목을 추가할 때 %s", async (_, slow, count) => {
+    ["응답이 늦어도", true],
+    ["바로 응답해도", false],
+  ])("갱신 기록 없이 첫 종목을 추가할 때 %s 한 번만 요청한다", async (_, slow) => {
     mocks.results.set("createInvestmentStock", () => saved);
     if (slow) network.quotes = () => deferred().promise;
     const view = await setup({ lastRefresh: null });
@@ -114,7 +114,7 @@ describe("추가", () => {
     mocks.calls.length = 0;
     await view.click(view.submit());
 
-    expect(mocks.calls.slice(1)).toEqual(Array(count).fill(["fetch:quotes", ["005930"]]));
+    expect(mocks.calls.slice(1)).toEqual([["fetch:quotes", ["005930"]]]);
   });
 
   it("저장과 종가 요청이 끝날 때까지 버튼을 막고 입력을 남긴다", async () => {

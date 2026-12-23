@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from "react";
 import AppIcon from "@/components/common/AppIcon";
+import LoadErrorCard from "@/components/common/LoadErrorCard";
+import Loading from "@/components/loading/Loading";
 import SideMenu from "@/components/common/SideMenu";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -55,6 +57,10 @@ export default function InvestPage() {
     setStockQuotes,
     stockQuoteMessage,
     setStockQuoteMessage,
+    loadedInvestments,
+    hasLoadError,
+    isRetryingLoad,
+    retryLoad,
   } = useInvestments({ today, limitYear, isAuthResolved, isDemoMode, storageOwnerKey });
 
   const investmentSummaries = useMemo<InvestmentSummary[]>(
@@ -70,6 +76,7 @@ export default function InvestPage() {
     isAuthResolved,
     isDemoMode,
     storageOwnerKey,
+    loadedInvestments,
     stockSymbols,
     stockQuotes,
     setStockQuotes,
@@ -152,32 +159,43 @@ export default function InvestPage() {
               확인합니다.
             </p>
           </div>
-          <div className="invest-header--actions row-group row-group--center row-group--gap-8">
-            <Button
-              type="button"
-              variant="outline" size="md" className="refresh-btn"
-              onClick={() => refreshStockQuotes()}
-              disabled={isStockRefreshing || !stockSymbols.length || isDemoMode}
-            >
-              <AppIcon name="refresh" />
-              {isStockRefreshing ? "업데이트 중" : "최근 종가 업데이트"}
-            </Button>
-            <Button
-              type="button"
-              variant="primary" size="md"
-              onClick={() => {
-                if (isStockPanelOpen) {
-                  setIsStockPanelOpen(false);
-                  return;
-                }
-                startStockCreate();
-              }}
-            >
-              {isStockPanelOpen ? "입력 닫기" : "+ 종목 추가"}
-            </Button>
-          </div>
+          {hasLoadError ? null : (
+            <div className="invest-header--actions row-group row-group--center row-group--gap-8">
+              <Button
+                type="button"
+                variant="outline" size="md" className="refresh-btn"
+                onClick={() => refreshStockQuotes()}
+                disabled={isStockRefreshing || !stockSymbols.length || isDemoMode}
+              >
+                <AppIcon name="refresh" />
+                {isStockRefreshing ? "업데이트 중" : "최근 종가 업데이트"}
+              </Button>
+              <Button
+                type="button"
+                variant="primary" size="md"
+                onClick={() => {
+                  if (isStockPanelOpen) {
+                    setIsStockPanelOpen(false);
+                    return;
+                  }
+                  startStockCreate();
+                }}
+              >
+                {isStockPanelOpen ? "입력 닫기" : "+ 종목 추가"}
+              </Button>
+            </div>
+          )}
         </section>
 
+        {hasLoadError ? (
+          <div className="invest-load-error">
+            <LoadErrorCard
+              title="투자 기록을 불러오지 못했어요"
+              isRetrying={isRetryingLoad}
+              onRetry={retryLoad}
+            />
+          </div>
+        ) : (
         <section className="main-overview invest-overview column-group column-group--gap-16">
           <InvestSummaryCards
             investmentTotals={investmentTotals}
@@ -224,7 +242,11 @@ export default function InvestPage() {
             ) : null}
           </div>
         </section>
+        )}
       </main>
+      {isRetryingLoad ? (
+        <Loading message="투자 기록을 불러오는 중입니다" variant="overlay" />
+      ) : null}
     </div>
   );
 }

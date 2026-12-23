@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useState, type Dispatch, type SetStateAction } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { useAppAlert } from "@/components/app-alert/AppAlertProvider";
 import {
   createInvestmentStock,
@@ -27,7 +34,7 @@ type UseInvestmentFormOptions = {
   setSelectedStock: Dispatch<SetStateAction<StockSearchItem | null>>;
   setStockQuery: Dispatch<SetStateAction<string>>;
   setStockSearchItems: Dispatch<SetStateAction<StockSearchItem[]>>;
-  refreshStockQuotes: (symbols?: string[]) => Promise<void>;
+  refreshStockQuotes: (symbols?: string[], holdingSymbols?: string[]) => Promise<void>;
 };
 
 export function useInvestmentForm({
@@ -52,6 +59,11 @@ export function useInvestmentForm({
   const [isStockSubmitting, setIsStockSubmitting] = useState(false);
   const [deletingStockId, setDeletingStockId] = useState("");
   const [isStockPanelOpen, setIsStockPanelOpen] = useState(true);
+  // 저장을 기다리는 동안 삭제된 기록까지 반영한 보유 목록을 읽기 위한 ref다.
+  const investmentStocksRef = useRef(investmentStocks);
+  useEffect(() => {
+    investmentStocksRef.current = investmentStocks;
+  }, [investmentStocks]);
 
   const resetStockForm = useCallback(() => {
     setStockQuery("");
@@ -152,7 +164,13 @@ export function useInvestmentForm({
       }
 
       setSelectedGroupKey(getInvestmentGroupKey(savedStock));
-      await refreshStockQuotes([selectedStock.symbol]);
+      const holdingSymbols = [
+        ...investmentStocksRef.current
+          .filter((stock) => stock.id !== savedStock.id)
+          .map((stock) => stock.symbol),
+        savedStock.symbol,
+      ];
+      await refreshStockQuotes([selectedStock.symbol], holdingSymbols);
 
       resetStockForm();
     } catch (error) {

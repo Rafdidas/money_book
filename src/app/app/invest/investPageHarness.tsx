@@ -35,6 +35,11 @@ vi.mock("@/components/app-alert/AppAlertProvider", () => {
   return { useAppAlert: () => value };
 });
 vi.mock("@/components/common/SideMenu", () => ({ default: () => null }));
+vi.mock("@/components/loading/Loading", () => ({
+  default: ({ message, variant }: { message: string; variant: string }) => (
+    <p data-loading={variant}>{message}</p>
+  ),
+}));
 vi.mock("@/lib/api/investments", () => ({
   createInvestmentStock: mocks.api("createInvestmentStock"),
   createInvestmentStocks: mocks.api("createInvestmentStocks"),
