@@ -1,3 +1,16 @@
+# 2026-12-23 보안 개선 4-1단계: CSP 강제 적용
+
+**변경:** `origin/main`에서 만든 `security/stage-4-csp` 브랜치. 새 의존성, DB 변경 없음.
+
+- `Content-Security-Policy-Report-Only`를 강제 `Content-Security-Policy`로 교체. 정책은 `src/lib/security/csp.ts`에서 만들고 앱이 실제로 쓰는 출처만 허용. Supabase 출처는 `NEXT_PUBLIC_SUPABASE_URL`에서 가져오며, 값이 없거나 잘못되면 Supabase 연결을 허용하지 않음(빌드 때 값이 필요).
+- `'unsafe-eval'`, WebSocket, `va.vercel-scripts.com`은 개발 모드에서만 허용. 페이지는 계속 정적 생성. 로컬 http 실행을 위해 `upgrade-insecure-requests`는 넣지 않음.
+- GA4 광고 기능은 유지. Google 공식 CSP 문서의 `Google Analytics` 구성(광고 기능 포함)을 따라 `img-src`·`connect-src`에 `www.googletagmanager.com`, `*.google-analytics.com`, `*.google.com`, `*.google.co.kr`, `*.g.doubleclick.net`을, `connect-src`에 `pagead2.googlesyndication.com`을, `frame-src`에 `www.googletagmanager.com`을 허용. Google 국가 도메인은 `google.co.kr`만 포함. `layout.tsx`는 바꾸지 않음.
+- `next.config.test.ts` 갱신, `csp.test.ts`와 `e2e/csp.spec.ts` 추가, 보고 API의 `enforce` 저장 테스트 추가.
+
+**검증:** `npx eslint src next.config.ts e2e` 오류 0, 경고 11. `npx tsc --noEmit` 통과. vitest(`--no-experimental-webstorage`, `.claude/**` 제외) 428/428. `npm run build` 통과. 더미 Supabase 값의 `next start`(127.0.0.1:3100)에서 전체 E2E 38/38(데스크톱·모바일, 설치되어 있던 chromium headless shell 1248 사용). 실제 GA ID로 `analytics.google.com`, `www.google.com`, `stats.g.doubleclick.net`, `www.google.co.kr/ads/ga-audiences` 요청이 위반 없이 시도되는 것을 확인(모두 가로채 실제로 보내지 않음). 외부 스크립트는 `gtag/js`뿐이었고 `pagead2.googlesyndication.com` 요청과 태그 iframe은 관찰되지 않음. 광고 출처를 넣기 전 구성의 프로덕션 실행에서 Pretendard·테마·차트·로딩 lottie·자체 WASM 동작을 확인. 로컬의 `/_vercel/*` 404는 Vercel 밖이라 생기는 것. 로딩 애니메이션을 받는 중에 새로 이동하면 라이브러리의 CDN 대체 주소 시도가 차단 기록으로 남으며 화면에는 영향 없음. 배포 환경, 실제 로그인 상태의 Supabase 호출, GA 관리 화면의 수집 여부는 확인하지 않았습니다.
+
+**남은 일:** 배포 후 로그인·저장·종가 조회, GA 실시간 보고, Vercel Analytics 수집, `csp_reports`의 `enforce` 기록 확인. nonce 적용 여부는 4-2에서 결정.
+
 # 2026-12-23 보안 개선 3단계: DB 권한과 사용량 제한
 
 **변경:** `origin/main`에서 만든 `security/stage-3-db-limits` 브랜치(배포 안 함). 새 의존성 없음.
