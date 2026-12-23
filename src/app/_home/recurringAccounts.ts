@@ -1,5 +1,9 @@
 import { savingsCategory } from "./constants";
-import { isLegacyRecurringPaused } from "./recurringPayments";
+import {
+  getEffectiveActivePayments,
+  isLegacyRecurringPaused,
+  type RecurringPaymentRecord,
+} from "./recurringPayments";
 import type { FixedExpenseAccount, SavingsAccount } from "./types";
 import { getFallbackSavingsMeta, parseFixedExpenseMemo, parseSavingsMemo } from "./utils";
 import type { Expense } from "@/types/expense";
@@ -18,17 +22,33 @@ type BaseInput = {
   currentMonth: number;
 };
 
+// 계좌별 납입 누적액. 같은 날짜의 중복 기록은 최신 한 건만 센다.
+export const sumSavingsPaidByAccount = (
+  payments: (RecurringPaymentRecord & { savings_account_id: string; amount: number })[],
+) =>
+  getEffectiveActivePayments(payments, (payment) => payment.savings_account_id).reduce(
+    (totals, payment) =>
+      totals.set(
+        payment.savings_account_id,
+        (totals.get(payment.savings_account_id) ?? 0) + payment.amount,
+      ),
+    new Map<string, number>(),
+  );
+
 // 메모 방식(legacy) 적금과 계좌 방식(new) 적금을 합쳐 만기일 순으로 돌려준다.
 export const buildSavingsAccounts = ({
   expenses,
   storedSavingsAccounts,
   storedSavingsPaymentsByAccount,
+  storedSavingsPaidTotals,
   today,
   currentYear,
   currentMonth,
 }: BaseInput & {
   storedSavingsAccounts: StoredSavingsAccount[];
   storedSavingsPaymentsByAccount: ReadonlyMap<string, SavingsPayment[]>;
+  // 조회 범위와 무관한 오늘까지의 납입 누적액. 읽지 못했으면 null.
+  storedSavingsPaidTotals: ReadonlyMap<string, number> | null;
 }): SavingsAccount[] => {
   const todayKey = formatDate(today);
   const selectedMonthStartKey = formatDate(new Date(currentYear, currentMonth, 1));
@@ -94,9 +114,6 @@ export const buildSavingsAccounts = ({
       date: payment.payment_date,
       created_at: payment.created_at,
     }));
-    const paidAmount = activePayments
-      .filter((payment) => payment.payment_date <= todayKey)
-      .reduce((sum, payment) => sum + payment.amount, 0);
     const nextPayment =
       activePayments.find((payment) => payment.payment_date >= todayKey) ??
       activePayments.at(-1);
@@ -116,7 +133,9 @@ export const buildSavingsAccounts = ({
       source: "new",
       status: account.status,
       items,
-      currentAmount: account.initial_amount + paidAmount,
+      currentAmount: storedSavingsPaidTotals
+        ? account.initial_amount + (storedSavingsPaidTotals.get(account.id) ?? 0)
+        : null,
       monthlyPayment: selectedMonthPayment?.amount ?? account.monthly_amount,
       nextPaymentDate: nextPayment?.payment_date ?? maturityDate,
     };

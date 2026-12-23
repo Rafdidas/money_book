@@ -26,7 +26,8 @@ type SavingsPaymentPayload = {
   paid_at?: string | null;
 };
 
-type SavingsAccountUpdatePayload = Partial<SavingsAccountPayload>;
+// 시작일은 만든 뒤에 바꾸지 않는다.
+type SavingsAccountUpdatePayload = Partial<Omit<SavingsAccountPayload, "start_date">>;
 
 type SavingsPaymentUpdatePayload = Partial<
   Pick<SavingsPayment, "amount" | "payment_date" | "status" | "paid_at">
@@ -111,6 +112,39 @@ export const getSavingsPaymentsByRange = async (
   if (error) throw toDataError(error);
 
   return (data || []) as SavingsPayment[];
+};
+
+const PAID_PAGE_SIZE = 1000;
+
+export type SavingsPaidPayment = Pick<
+  SavingsPayment,
+  "id" | "savings_account_id" | "amount" | "payment_date" | "status" | "created_at"
+>;
+
+// 누적액 계산용. 요청당 행 수 상한이 있어 전체 건수만큼 나눠 읽는다.
+export const getSavingsPaidPayments = async (to: string) => {
+  const userId = await getCurrentUserId();
+  const rows: SavingsPaidPayment[] = [];
+
+  while (true) {
+    const { data, error, count } = await supabase
+      .from("savings_payments")
+      .select("id, savings_account_id, amount, payment_date, status, created_at", {
+        count: "exact",
+      })
+      .eq("user_id", userId)
+      .neq("status", "cancelled")
+      .lte("payment_date", to)
+      .order("payment_date", { ascending: true })
+      .order("id", { ascending: true })
+      .range(rows.length, rows.length + PAID_PAGE_SIZE - 1);
+
+    if (error) throw toDataError(error);
+
+    const page = (data || []) as SavingsPaidPayment[];
+    rows.push(...page);
+    if (!page.length || (count !== null && rows.length >= count)) return rows;
+  }
 };
 
 export const updateSavingsAccount = async (

@@ -26,7 +26,8 @@ type FixedExpensePaymentPayload = {
   paid_at?: string | null;
 };
 
-type FixedExpenseRuleUpdatePayload = Partial<FixedExpenseRulePayload>;
+// 시작일은 만든 뒤에 바꾸지 않는다.
+type FixedExpenseRuleUpdatePayload = Partial<Omit<FixedExpenseRulePayload, "start_date">>;
 
 type FixedExpensePaymentUpdatePayload = Partial<
   Pick<FixedExpensePayment, "amount" | "payment_date" | "status" | "paid_at">
