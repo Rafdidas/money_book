@@ -76,12 +76,22 @@ export const createInvestmentStock = async (payload: InvestmentStockPayload) => 
   return toInvestmentStock(data as InvestmentStockRow);
 };
 
-export const createInvestmentStocks = async (payloads: InvestmentStockPayload[]) => {
+// 같은 id로 다시 보내도 행이 늘지 않는다. 새로 들어간 행만 돌려준다.
+export const createInvestmentStocks = async (
+  payloads: (InvestmentStockPayload & { id: string })[],
+) => {
   if (!payloads.length) return [];
   const userId = await getCurrentUserId();
   const { data, error } = await supabase
     .from("investment_stocks")
-    .insert(payloads.map((payload) => ({ user_id: userId, ...toInvestmentStockRow(payload) })))
+    .upsert(
+      payloads.map((payload) => ({
+        id: payload.id,
+        user_id: userId,
+        ...toInvestmentStockRow(payload),
+      })),
+      { onConflict: "id", ignoreDuplicates: true },
+    )
     .select();
 
   if (error) throw toDataError(error);

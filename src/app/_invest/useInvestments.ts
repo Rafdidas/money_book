@@ -22,15 +22,55 @@ import {
   createDemoStockQuotes,
   currentDemoStockHoldingsVersion,
   getInvestmentAccountLimitsStorageKey,
-  getStockHoldingsStorageKey,
   isLegacyStockImportSkipped,
+  readLegacyStockImportIds,
   readStoredInvestmentAccountLimits,
   readStoredInvestmentStocks,
   readStoredStockQuotes,
+  removeImportedLegacyStocks,
   skipLegacyStockImport,
+  writeLegacyStockImportIds,
   writeStoredInvestmentAccountLimits,
   writeStoredInvestmentStocks,
 } from "./storage";
+
+const legacyStockImportErrorMessage =
+  "이 브라우저에 남아 있던 옛 투자 기록을 옮기지 못했어요. 기록은 그대로 있고 다음에 자동으로 다시 옮기니, 직접 다시 입력하지 않아도 돼요.";
+
+// 브라우저의 옛 보유 기록을 DB로 옮기고, 화면에 보일 목록을 돌려준다.
+const importLegacyStocks = async (ownerKey: string, stocks: InvestmentStock[]) => {
+  const legacyStocks = readStoredInvestmentStocks(ownerKey);
+  if (!legacyStocks.length || isLegacyStockImportSkipped(ownerKey)) return stocks;
+
+  const pendingIds = readLegacyStockImportIds(ownerKey, legacyStocks);
+  if (stocks.length) {
+    // 올리려던 적이 없으면, 나중에 DB 기록을 모두 지워도 옛 기록이 되살아나지 않게 한다.
+    if (!pendingIds) {
+      skipLegacyStockImport(ownerKey);
+      return stocks;
+    }
+    // 한 문장으로 저장하므로 하나라도 있으면 지난 저장은 성공했고 응답만 잃은 것이다.
+    if (stocks.some((stock) => pendingIds.includes(stock.id))) {
+      removeImportedLegacyStocks(ownerKey);
+      return stocks;
+    }
+  }
+
+  const ids = pendingIds ?? legacyStocks.map(() => crypto.randomUUID());
+  // 응답을 잃어도 같은 id로 다시 보낼 수 있게, 보내기 전에 저장한다.
+  if (!pendingIds) writeLegacyStockImportIds(ownerKey, legacyStocks, ids);
+  const created = await createInvestmentStocks(
+    legacyStocks.map((stock, index) => ({ ...toInvestmentStockPayload(stock), id: ids[index] })),
+  );
+  removeImportedLegacyStocks(ownerKey);
+
+  if (!stocks.length && created.length === legacyStocks.length) return created;
+  try {
+    return await getInvestmentStocks();
+  } catch {
+    return [...created, ...stocks];
+  }
+};
 
 type UseInvestmentsOptions = {
   today: Date;
@@ -154,22 +194,20 @@ export function useInvestments({
         return;
       }
 
-      const legacyStocks = readStoredInvestmentStocks(storageOwnerKey);
+      // 계정이 바뀐 뒤에 옮기면 다른 계정에 저장되므로 이전을 시작하지 않는다.
+      if (isCancelled) return;
       const legacyLimits = readStoredInvestmentAccountLimits(storageOwnerKey, limitYear);
       // 옛 기록 이전만 실패하면 조회한 데이터는 보여주고, 옛 기록은 남겨 다음에 다시 시도한다.
       const migrationErrors: unknown[] = [];
 
       try {
-        if (stocks.length) {
-          // DB에 기록이 있었다면 나중에 모두 지워도 옛 기록이 되살아나지 않게 한다.
-          if (!isCancelled && legacyStocks.length) skipLegacyStockImport(storageOwnerKey);
-        } else if (legacyStocks.length && !isLegacyStockImportSkipped(storageOwnerKey)) {
-          stocks = await createInvestmentStocks(legacyStocks.map(toInvestmentStockPayload));
-          window.localStorage.removeItem(getStockHoldingsStorageKey(storageOwnerKey));
-        }
-      } catch (error) {
-        migrationErrors.push(error);
+        stocks = await importLegacyStocks(storageOwnerKey, stocks);
+      } catch {
+        migrationErrors.push(new Error(legacyStockImportErrorMessage));
       }
+
+      // 종목을 옮기는 동안 계정이 바뀌었을 수 있다.
+      if (isCancelled) return;
 
       try {
         for (const accountType of limitAccountTypes) {

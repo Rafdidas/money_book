@@ -7,10 +7,12 @@ import {
   installHarness,
   kakao,
   keys,
+  deferred,
   mocks,
   quotes,
   samsungIsa,
   setup,
+  stock,
   storedJson,
   tick,
 } from "./investPageHarness";
@@ -18,6 +20,8 @@ import {
 installHarness();
 
 const EMPTY = "등록된 주식이 없습니다. 종목을 추가해 투자 현황을 확인해보세요.";
+const IMPORT_FAILED =
+  "이 브라우저에 남아 있던 옛 투자 기록을 옮기지 못했어요. 기록은 그대로 있고 다음에 자동으로 다시 옮기니, 직접 다시 입력하지 않아도 돼요.";
 const legacy = (stock: typeof kakao) => {
   const { symbol, name, market, quantity, unitPrice, purchaseDate, accountType, currency, memo } =
     stock;
@@ -104,7 +108,10 @@ describe("옛 브라우저 기록 이전", () => {
     const view = await setup({ keepCalls: true });
 
     expect(mocks.calls.slice(2)).toEqual([
-      ["createInvestmentStocks", [{ ...legacy(kakao), accountType: "GENERAL", memo: "" }]],
+      [
+        "createInvestmentStocks",
+        [{ ...legacy(kakao), accountType: "GENERAL", memo: "", id: expect.any(String) }],
+      ],
     ]);
     expect(keyWhileCreating).not.toBeNull();
     expect(window.localStorage.getItem(keys.stocks())).toBeNull();
@@ -205,7 +212,7 @@ describe("옛 브라우저 기록 이전", () => {
     mocks.results.set("createInvestmentStocks", () => Promise.reject(new Error("이전 실패")));
     await setup({ keepCalls: true });
 
-    expect(mocks.alert.mock.calls).toEqual([["이전 실패"]]);
+    expect(mocks.alert.mock.calls).toEqual([[IMPORT_FAILED]]);
     expect(storedJson(keys.stocks())).toHaveLength(3);
     expect(window.localStorage.getItem(keys.limits())).toBeNull();
     expect(mocks.calls.slice(3)).toEqual([["upsertInvestmentAccountLimit", 2026, "ISA", 100]]);
@@ -223,6 +230,326 @@ describe("옛 브라우저 기록 이전", () => {
     expect(view.rowNames()).toEqual(["삼성전자", "삼성전자", "카카오", "에코프로비엠"]);
     expect(view.limitInput(0).value).toBe("100");
     expect(view.limitInput(1).value).toBe("");
+  });
+});
+
+describe("옛 브라우저 기록 이전 재시도", () => {
+  type Row = typeof kakao;
+  const oldA = stock("old-1", "035720", "카카오", 4, 50000, "2026-02-01");
+  // 옛 기록의 id가 겹쳐도 기록마다 다른 DB id를 받아야 한다.
+  const oldB = stock("old-1", "000660", "가나다", 3, 10000, "2026-01-10");
+  const storeLegacy = (items: Row[] = [oldA, oldB], owner?: string) =>
+    window.localStorage.setItem(keys.stocks(owner), JSON.stringify(items));
+  const raw = () => window.localStorage.getItem(keys.stocks());
+  const pending = () => window.localStorage.getItem(keys.legacyPending());
+  const pendingIds = () =>
+    (storedJson(keys.legacyPending()) as { id: string }[]).map((item) => item.id);
+
+  // id가 겹치는 행은 건너뛰고 새로 들어간 행만 돌려주는 DB.
+  const fakeDb = (initial: Row[] = []) => {
+    const db = { rows: [...initial], sent: [] as string[][], fail: "" as "" | "before" | "after" };
+    mocks.results.set("getInvestmentStocks", () => [...db.rows]);
+    mocks.results.set("createInvestmentStock", (payload: never) => {
+      const row = { ...(payload as Row), id: "added", createdAt: "2026-03-20T00:00:00.000Z" };
+      db.rows.unshift(row);
+      return row;
+    });
+    mocks.results.set("createInvestmentStocks", async (payloads: never) => {
+      const items = payloads as Row[];
+      db.sent.push(items.map((item) => item.id));
+      if (db.fail === "before") throw new Error("이전 실패");
+      const created = items
+        .filter((item) => !db.rows.some((row) => row.id === item.id))
+        .map((item) => ({ ...item, createdAt: "2026-03-20T00:00:00.000Z" }));
+      db.rows.push(...created);
+      if (db.fail === "after") throw new Error("응답 유실");
+      return created;
+    });
+    return db;
+  };
+  const expectDone = () => {
+    expect(raw()).toBeNull();
+    expect(pending()).toBeNull();
+  };
+  const spyStorage = (method: "setItem" | "removeItem", blocked: string) => {
+    const original = Storage.prototype[method] as (...args: string[]) => void;
+    return vi.spyOn(Storage.prototype, method).mockImplementation(function (
+      this: Storage,
+      ...args: string[]
+    ) {
+      if (args[0] === blocked) throw new DOMException("막힘", "QuotaExceededError");
+      original.apply(this, args);
+    });
+  };
+
+  it("보내기 전에 새 id를 저장하고 그 id로 보낸다", async () => {
+    storeLegacy();
+    const db = fakeDb();
+    const insert = mocks.results.get("createInvestmentStocks")!;
+    let saved: string[] = [];
+    mocks.results.set("createInvestmentStocks", (payloads: never) => {
+      saved = pendingIds();
+      return insert(payloads);
+    });
+    await setup({ keepCalls: true });
+
+    expect(saved).toEqual(db.sent[0]);
+    expect(new Set(saved).size).toBe(2);
+    expect(apiNames()).toEqual([
+      "getInvestmentStocks",
+      "getInvestmentAccountLimits",
+      "createInvestmentStocks",
+    ]);
+    expectDone();
+  });
+
+  it("실패한 뒤 종목을 추가해도 다음 방문에 같은 id로 옮겨 모두 보여준다", async () => {
+    storeLegacy([oldA]);
+    const db = fakeDb();
+    db.fail = "before";
+    const view = await setup({ storedQuotes: null });
+    expect(mocks.alert.mock.calls).toEqual([[IMPORT_FAILED]]);
+    await fillNewStock(view);
+    await view.click(view.submit());
+    view.unmount();
+
+    db.fail = "";
+    mocks.alert.mockClear();
+    const again = await setup({ keepCalls: true });
+
+    expect(db.sent).toHaveLength(2);
+    expect(db.sent[1]).toEqual(db.sent[0]);
+    expect(again.rowNames()).toEqual(expect.arrayContaining(["삼성전자", "카카오"]));
+    expect(again.rowNames()).toHaveLength(2);
+    expect(apiNames().filter((name) => name === "getInvestmentStocks")).toHaveLength(2);
+    expect(window.localStorage.getItem(keys.legacySkip())).toBeNull();
+    expect(mocks.alert).not.toHaveBeenCalled();
+    expectDone();
+  });
+
+  it.each([
+    ["모두 남아 있으면", 2],
+    ["일부를 지웠으면", 1],
+  ])("저장되고 응답만 잃은 뒤 옮긴 행이 %s 다시 넣지 않고 키를 지운다", async (_, kept) => {
+    storeLegacy();
+    const db = fakeDb();
+    db.fail = "after";
+    const view = await setup();
+    expect(mocks.alert.mock.calls).toEqual([[IMPORT_FAILED]]);
+    view.unmount();
+
+    db.fail = "";
+    db.rows = db.rows.slice(0, kept);
+    const again = await setup({ keepCalls: true });
+
+    expect(apiNames()).not.toContain("createInvestmentStocks");
+    expect(again.rows()).toHaveLength(kept);
+    expect(db.rows).toHaveLength(kept);
+    expectDone();
+  });
+
+  it("거듭 실패해도 같은 id를 쓰고 기록을 남긴다", async () => {
+    storeLegacy();
+    const original = raw();
+    const db = fakeDb();
+    db.fail = "before";
+    (await setup()).unmount();
+    (await setup()).unmount();
+    db.rows = [samsungIsa];
+    await setup();
+
+    expect(db.sent).toHaveLength(3);
+    expect(db.sent[1]).toEqual(db.sent[0]);
+    expect(db.sent[2]).toEqual(db.sent[0]);
+    expect(pendingIds()).toEqual(db.sent[0]);
+    expect(raw()).toBe(original);
+    expect(window.localStorage.getItem(keys.legacySkip())).toBeNull();
+    expect(mocks.alert.mock.calls).toEqual([[IMPORT_FAILED], [IMPORT_FAILED], [IMPORT_FAILED]]);
+  });
+
+  it("옮기지 않기로 한 표시가 있으면 대기 표시가 있어도 옮기지 않는다", async () => {
+    storeLegacy();
+    const db = fakeDb();
+    db.fail = "before";
+    (await setup()).unmount();
+    window.localStorage.setItem(keys.legacySkip(), "1");
+    db.fail = "";
+
+    await setup();
+    db.rows = [samsungIsa];
+    await setup();
+
+    expect(db.sent).toHaveLength(1);
+    expect(raw()).not.toBeNull();
+  });
+
+  const uuid = "00000000-0000-4000-8000-000000000001";
+  const uuid2 = "00000000-0000-4000-8000-000000000002";
+  it.each([
+    ["깨진 JSON", "{깨짐"],
+    ["배열이 아님", JSON.stringify({ "old-1": uuid })],
+    ["개수가 다름", JSON.stringify([{ legacyId: "old-1", id: uuid }])],
+    [
+      "옛 id가 다름",
+      JSON.stringify([
+        { legacyId: "old-1", id: uuid },
+        { legacyId: "other", id: uuid2 },
+      ]),
+    ],
+    [
+      "uuid가 아님",
+      JSON.stringify([
+        { legacyId: "old-1", id: uuid },
+        { legacyId: "old-1", id: "x" },
+      ]),
+    ],
+    [
+      "id가 겹침",
+      JSON.stringify([
+        { legacyId: "old-1", id: uuid },
+        { legacyId: "old-1", id: uuid },
+      ]),
+    ],
+  ])("대기 표시가 %s: DB가 비었으면 새 id로 옮긴다", async (_, stored) => {
+    storeLegacy();
+    window.localStorage.setItem(keys.legacyPending(), stored);
+    const db = fakeDb();
+    await setup();
+
+    expect(new Set(db.sent[0]).size).toBe(2);
+    expect(db.sent[0]).not.toContain(uuid);
+    expect(mocks.alert).not.toHaveBeenCalled();
+    expectDone();
+  });
+
+  it.each([
+    ["깨진 JSON", "{깨짐"],
+    ["맞지 않는 값", JSON.stringify([{ legacyId: "old-1", id: uuid }])],
+  ])("대기 표시가 %s: DB에 기록이 있으면 옮기지 않는다", async (_, stored) => {
+    storeLegacy();
+    window.localStorage.setItem(keys.legacyPending(), stored);
+    const db = fakeDb([samsungIsa]);
+    await setup();
+
+    expect(db.sent).toEqual([]);
+    expect(raw()).not.toBeNull();
+    expect(window.localStorage.getItem(keys.legacySkip())).not.toBeNull();
+    expect(mocks.alert).not.toHaveBeenCalled();
+  });
+
+  it("대기 표시를 저장하지 못해도 DB가 비었으면 옮긴다", async () => {
+    storeLegacy();
+    const db = fakeDb();
+    const spy = spyStorage("setItem", keys.legacyPending());
+    const view = await setup();
+
+    expect(spy).toHaveBeenCalledWith(keys.legacyPending(), expect.any(String));
+    expect(db.sent).toHaveLength(1);
+    expect(view.rows()).toHaveLength(2);
+    expect(mocks.alert).not.toHaveBeenCalled();
+    expect(raw()).toBeNull();
+    spy.mockRestore();
+  });
+
+  it("옛 기록 키를 지우지 못하면 대기 표시를 남기고 실패로 알리지 않는다", async () => {
+    storeLegacy();
+    const db = fakeDb();
+    const spy = spyStorage("removeItem", keys.stocks());
+    (await setup()).unmount();
+    await setup();
+
+    expect(db.sent).toHaveLength(1);
+    expect(pendingIds()).toEqual(db.sent[0]);
+    expect(mocks.alert).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it("대기 표시를 지우지 못해도 실패로 알리지 않는다", async () => {
+    storeLegacy();
+    fakeDb();
+    const spy = spyStorage("removeItem", keys.legacyPending());
+    const view = await setup();
+
+    expect(raw()).toBeNull();
+    expect(view.rows()).toHaveLength(2);
+    expect(mocks.alert).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it("다른 사용자의 대기 표시와 옛 기록은 쓰지 않는다", async () => {
+    storeLegacy([oldA], "other@example.com");
+    const other = JSON.stringify([{ legacyId: "old-1", id: uuid }]);
+    window.localStorage.setItem(keys.legacyPending("other@example.com"), other);
+    storeLegacy([oldA]);
+    const db = fakeDb([samsungIsa]);
+    await setup();
+
+    expect(db.sent).toEqual([]);
+    expect(window.localStorage.getItem(keys.legacyPending("other@example.com"))).toBe(other);
+    expect(window.localStorage.getItem(keys.stocks("other@example.com"))).not.toBeNull();
+  });
+
+  it("조회 중에 화면을 벗어나면 종목도 한도도 옮기지 않는다", async () => {
+    storeLegacy();
+    window.localStorage.setItem(keys.limits(), JSON.stringify({ ISA: 100, PENSION: 0 }));
+    const request = deferred<Row[]>();
+    mocks.results.set("getInvestmentStocks", () => request.promise);
+    const view = await setup({ keepCalls: true });
+    view.unmount();
+    request.resolve([]);
+    await tick();
+
+    expect(apiNames()).toEqual(["getInvestmentStocks", "getInvestmentAccountLimits"]);
+    expect(raw()).not.toBeNull();
+    expect(pending()).toBeNull();
+    expect(storedJson(keys.limits())).toEqual({ ISA: 100, PENSION: 0 });
+  });
+
+  it("종목을 옮기는 중에 화면을 벗어나면 한도는 옮기지 않는다", async () => {
+    storeLegacy([oldA]);
+    window.localStorage.setItem(keys.limits(), JSON.stringify({ ISA: 100, PENSION: 0 }));
+    const request = deferred<Row[]>();
+    mocks.results.set("createInvestmentStocks", () => request.promise);
+    const view = await setup({ keepCalls: true });
+    view.unmount();
+    request.resolve([oldA]);
+    await tick();
+
+    expect(apiNames()).not.toContain("upsertInvestmentAccountLimit");
+    expect(storedJson(keys.limits())).toEqual({ ISA: 100, PENSION: 0 });
+    expect(raw()).toBeNull();
+  });
+
+  it("일부만 새로 들어가면 다시 조회해 보여준다", async () => {
+    storeLegacy();
+    let reads = 0;
+    mocks.results.set("getInvestmentStocks", () => (reads++ ? [kakao, samsungIsa] : []));
+    mocks.results.set("createInvestmentStocks", () => [kakao]);
+    const view = await setup({ keepCalls: true });
+
+    expect(reads).toBe(2);
+    expect(view.rowNames()).toEqual(expect.arrayContaining(["카카오", "삼성전자"]));
+    expect(mocks.alert).not.toHaveBeenCalled();
+    expectDone();
+  });
+
+  it("옮긴 뒤 다시 조회만 실패하면 옮긴 행과 앞서 조회한 행을 보여준다", async () => {
+    storeLegacy([oldA]);
+    const db = fakeDb();
+    db.fail = "before";
+    (await setup()).unmount();
+    db.fail = "";
+    mocks.alert.mockClear();
+    let reads = 0;
+    mocks.results.set("getInvestmentStocks", () =>
+      reads++ ? Promise.reject(new Error("조회 실패")) : [samsungIsa],
+    );
+    const view = await setup();
+
+    expect(view.rowNames()).toEqual(expect.arrayContaining(["카카오", "삼성전자"]));
+    expect(view.rows()).toHaveLength(2);
+    expect(mocks.alert).not.toHaveBeenCalled();
+    expectDone();
   });
 });
 
