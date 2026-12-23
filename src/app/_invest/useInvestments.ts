@@ -28,6 +28,7 @@ import {
   readStoredInvestmentStocks,
   readStoredStockQuotes,
   removeImportedLegacyStocks,
+  shouldRefreshStockQuotes,
   skipLegacyStockImport,
   writeLegacyStockImportIds,
   writeStoredInvestmentAccountLimits,
@@ -101,7 +102,10 @@ export function useInvestments({
   });
 
   // 불러오기가 성공할 때마다 새 객체가 된다. 자동 종가 갱신은 객체마다 한 번만 판단한다.
-  const [loadedInvestments, setLoadedInvestments] = useState<{ ownerKey: string } | null>(null);
+  const [loadedInvestments, setLoadedInvestments] = useState<{
+    ownerKey: string;
+    needsQuoteRefresh: boolean;
+  } | null>(null);
   const [hasLoadError, setHasLoadError] = useState(false);
   const [isRetryingLoad, setIsRetryingLoad] = useState(false);
   const [reloadCount, setReloadCount] = useState(0);
@@ -231,7 +235,10 @@ export function useInvestments({
         ISA: limits.ISA ? limits.ISA.toLocaleString() : "",
         PENSION: limits.PENSION ? limits.PENSION.toLocaleString() : "",
       });
-      setLoadedInvestments({ ownerKey: storageOwnerKey });
+      setLoadedInvestments({
+        ownerKey: storageOwnerKey,
+        needsQuoteRefresh: shouldRefreshStockQuotes(storageOwnerKey),
+      });
       setHasLoadError(false);
       setIsRetryingLoad(false);
 

@@ -141,6 +141,19 @@ export default function HomeClient() {
     [currentMonth, currentYear],
   );
 
+  // 인증, 모드, 조회 범위가 바뀐 렌더부터 불러오는 중으로 표시한다. 데모는 저장소를 바로 읽어 제외한다.
+  const loadKey = `${isAuthResolved}:${isDemoMode}:${dashboardRange.from}:${dashboardRange.to}:${todayKey}`;
+  const [previousLoadKey, setPreviousLoadKey] = useState(loadKey);
+  if (previousLoadKey !== loadKey) {
+    setPreviousLoadKey(loadKey);
+    if (!isAuthResolved) {
+      setIsDashboardLoading(true);
+      setHasLoadError(false);
+    } else if (!isDemoMode) {
+      setIsDashboardLoading(true);
+    }
+  }
+
   const refreshStoredSavings = useCallback(async () => {
     if (!isAuthResolved || isDemoMode) {
       setStoredSavingsAccounts([]);
@@ -181,11 +194,7 @@ export default function HomeClient() {
   }, [dashboardRange.from, dashboardRange.to, isAuthResolved, isDemoMode]);
 
   useEffect(() => {
-    if (!isAuthResolved) {
-      setIsDashboardLoading(true);
-      setHasLoadError(false);
-      return;
-    }
+    if (!isAuthResolved) return;
 
     if (isDemoMode) {
       window.queueMicrotask(() => {
@@ -204,7 +213,6 @@ export default function HomeClient() {
     let isCancelled = false;
 
     const fetchDashboardExpenses = async () => {
-      setIsDashboardLoading(true);
       try {
         const [
           data,
@@ -569,6 +577,7 @@ export default function HomeClient() {
     storedSavingsAccountMap,
     storedSavingsPaymentsForListByAccount,
     isDemoMode,
+    hasLoadError,
     setExpenses,
     refreshStoredSavings,
   });
@@ -585,6 +594,7 @@ export default function HomeClient() {
     storedFixedExpenseRuleMap,
     storedFixedExpensePaymentsForListByRule,
     isDemoMode,
+    hasLoadError,
     setExpenses,
     refreshStoredFixedExpenses,
   });

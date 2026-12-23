@@ -2,9 +2,7 @@
 
 import {
   useCallback,
-  useEffect,
   useMemo,
-  useRef,
   useState,
   type Dispatch,
   type SetStateAction,
@@ -68,7 +66,7 @@ export function useEntryForm({
   const [isInlineSubmitting, setIsInlineSubmitting] = useState(false);
   const [isInlineDeleting, setIsInlineDeleting] = useState(false);
   // 수정 폼을 마지막으로 채운 항목. 비어 있으면 다음에 반드시 채운다.
-  const filledExpenseRef = useRef<Expense | null>(null);
+  const [filledExpense, setFilledExpense] = useState<Expense | null>(null);
 
   const selectedDayItems = useMemo(
     () =>
@@ -124,41 +122,54 @@ export function useEntryForm({
     setInlineType(type);
   }, []);
 
-  useEffect(() => {
+  // 아래 값이 바뀐 렌더에서만 폼을 맞춘다. 추가 모드의 날짜는 이때마다 선택일로 돌아간다.
+  const [synced, setSynced] = useState<{
+    mode: InlineFormMode;
+    editingId: string;
+    editItems: Expense[];
+    dateKey: string;
+    dayItems: Expense[];
+  } | null>(null);
+  if (
+    !synced ||
+    synced.mode !== inlineFormMode ||
+    synced.editingId !== inlineEditingId ||
+    synced.editItems !== inlineEditItems ||
+    synced.dateKey !== selectedDateKey ||
+    synced.dayItems !== selectedDayItems
+  ) {
+    setSynced({
+      mode: inlineFormMode,
+      editingId: inlineEditingId,
+      editItems: inlineEditItems,
+      dateKey: selectedDateKey,
+      dayItems: selectedDayItems,
+    });
+
     if (inlineFormMode === "create") {
-      filledExpenseRef.current = null;
+      setFilledExpense(null);
       setInlineDate(selectedDateKey);
-      return;
-    }
+    } else {
+      const nextExpense =
+        inlineEditItems.find((item) => item.id === inlineEditingId) ??
+        selectedDayItems[0] ??
+        inlineEditItems[0];
 
-    const nextExpense =
-      inlineEditItems.find((item) => item.id === inlineEditingId) ??
-      selectedDayItems[0] ??
-      inlineEditItems[0];
-
-    if (!nextExpense) {
-      filledExpenseRef.current = null;
-      setInlineEditingId("");
-      resetInlineCreateForm(selectedDateKey);
-      return;
+      if (!nextExpense) {
+        setFilledExpense(null);
+        setInlineEditingId("");
+        resetInlineCreateForm(selectedDateKey);
+      } else {
+        if (nextExpense.id !== inlineEditingId) {
+          setInlineEditingId(nextExpense.id);
+        }
+        if (!filledExpense || !hasSameFormValues(filledExpense, nextExpense)) {
+          setFilledExpense(nextExpense);
+          fillInlineEditForm(nextExpense);
+        }
+      }
     }
-
-    if (nextExpense.id !== inlineEditingId) {
-      setInlineEditingId(nextExpense.id);
-    }
-    const filledExpense = filledExpenseRef.current;
-    if (filledExpense && hasSameFormValues(filledExpense, nextExpense)) return;
-    filledExpenseRef.current = nextExpense;
-    fillInlineEditForm(nextExpense);
-  }, [
-    fillInlineEditForm,
-    inlineEditingId,
-    inlineEditItems,
-    inlineFormMode,
-    resetInlineCreateForm,
-    selectedDateKey,
-    selectedDayItems,
-  ]);
+  }
 
   // 수정 중인 항목이 지워진 뒤 추가 모드로 돌아간다.
   const leaveEditMode = () => {
@@ -271,11 +282,11 @@ export function useEntryForm({
           );
           writeDemoExpenses(nextExpenses);
           // 저장한 내용이 전과 같아도 다듬어진 저장 값으로 다시 채운다.
-          filledExpenseRef.current = null;
+          setFilledExpense(null);
           setExpenses(nextExpenses);
         } else {
           await updateExpense(selectedInlineExpense.id, payload);
-          filledExpenseRef.current = null;
+          setFilledExpense(null);
           setExpenses((prev) =>
             prev.map((item) =>
               item.id === selectedInlineExpense.id ? { ...item, ...payload } : item,

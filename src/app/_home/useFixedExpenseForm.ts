@@ -2,7 +2,6 @@
 
 import {
   useCallback,
-  useEffect,
   useState,
   type Dispatch,
   type SetStateAction,
@@ -36,6 +35,12 @@ import {
   hasActivePayment,
   isLegacyRecurringPaused,
 } from "./recurringPayments";
+import {
+  hasSameRecurringFormValues,
+  mergeRecurringFormValues,
+  type FilledRecurringForm,
+  type RecurringFormValues,
+} from "./recurringFormMerge";
 import type {
   ExpenseFormData,
   FixedExpenseAccount,
@@ -61,9 +66,19 @@ type UseFixedExpenseFormOptions = {
   storedFixedExpenseRuleMap: ReadonlyMap<string, FixedExpenseRule>;
   storedFixedExpensePaymentsForListByRule: ReadonlyMap<string, FixedExpensePayment[]>;
   isDemoMode: boolean;
+  hasLoadError: boolean;
   setExpenses: Dispatch<SetStateAction<Expense[]>>;
   refreshStoredFixedExpenses: () => Promise<void>;
 };
+
+const getFixedExpenseFormValues = (account: FixedExpenseAccount): RecurringFormValues => ({
+  amount: account.monthlyAmount.toLocaleString(),
+  day: String(account.paymentDay),
+  date: account.endDate,
+  hasNoDate: account.hasNoEndDate,
+  name: account.name,
+  currentAmount: "",
+});
 
 // 고정지출 폼·메뉴의 상태와 저장. 본문이 언마운트돼도 입력이 남도록 HomeClient에서 호출한다.
 export function useFixedExpenseForm({
@@ -78,6 +93,7 @@ export function useFixedExpenseForm({
   storedFixedExpenseRuleMap,
   storedFixedExpensePaymentsForListByRule,
   isDemoMode,
+  hasLoadError,
   setExpenses,
   refreshStoredFixedExpenses,
 }: UseFixedExpenseFormOptions) {
@@ -97,7 +113,11 @@ export function useFixedExpenseForm({
   const selectedFixedExpenseAccount =
     fixedExpenseAccounts.find((account) => account.id === fixedExpenseEditingId) ?? null;
 
+  // 수정 폼을 마지막으로 채운 값. 비어 있으면 다음에 계좌 값으로 모두 채운다.
+  const [filledForm, setFilledForm] = useState<FilledRecurringForm | null>(null);
+
   const resetFixedExpenseCreateForm = useCallback(() => {
+    setFilledForm(null);
     setFixedExpenseAmount("");
     setFixedExpensePaymentDay("1");
     setFixedExpenseEndDate(formatDate(selectedDate));
@@ -106,45 +126,51 @@ export function useFixedExpenseForm({
     setFixedExpenseName("");
   }, [selectedDate]);
 
-  const fillFixedExpenseEditForm = useCallback((account: FixedExpenseAccount) => {
-    setFixedExpenseAmount(account.monthlyAmount.toLocaleString());
-    setFixedExpensePaymentDay(String(account.paymentDay));
-    setFixedExpenseEndDate(account.endDate);
-    setFixedExpenseHasNoEndDate(account.hasNoEndDate);
-    setFixedExpenseStartsThisMonth(true);
-    setFixedExpenseName(account.name);
-  }, []);
+  const applyFixedExpenseFormValues = (values: RecurringFormValues) => {
+    setFixedExpenseAmount(values.amount);
+    setFixedExpensePaymentDay(values.day);
+    setFixedExpenseEndDate(values.date);
+    setFixedExpenseHasNoEndDate(values.hasNoDate);
+    setFixedExpenseName(values.name);
+  };
 
-  useEffect(() => {
-    if (fixedExpenseFormMode === "edit" && fixedExpenseAccounts.length === 0) {
-      setFixedExpenseEditingId("");
-      setFixedExpenseFormMode("create");
-      resetFixedExpenseCreateForm();
-      return;
-    }
-
-    if (fixedExpenseFormMode === "create") return;
-
+  // 조회에 실패하면 목록이 비므로, 다시 불러올 때까지 선택과 입력을 그대로 둔다.
+  if (fixedExpenseFormMode === "edit" && !hasLoadError) {
     const nextAccount = selectedFixedExpenseAccount ?? fixedExpenseAccounts[0];
+
     if (!nextAccount) {
       setFixedExpenseEditingId("");
       setFixedExpenseFormMode("create");
       resetFixedExpenseCreateForm();
-      return;
+    } else {
+      if (nextAccount.id !== fixedExpenseEditingId) {
+        setFixedExpenseEditingId(nextAccount.id);
+      }
+      const values = getFixedExpenseFormValues(nextAccount);
+      if (filledForm?.id !== nextAccount.id) {
+        setFilledForm({ id: nextAccount.id, values });
+        applyFixedExpenseFormValues(values);
+        setFixedExpenseStartsThisMonth(true);
+      } else if (!hasSameRecurringFormValues(filledForm.values, values)) {
+        // 같은 계좌의 값이 바뀌면(월 이동 등) 사용자가 고치지 않은 칸만 따라간다.
+        setFilledForm({ id: nextAccount.id, values });
+        applyFixedExpenseFormValues(
+          mergeRecurringFormValues(
+            {
+              amount: fixedExpenseAmount,
+              day: fixedExpensePaymentDay,
+              date: fixedExpenseEndDate,
+              hasNoDate: fixedExpenseHasNoEndDate,
+              name: fixedExpenseName,
+              currentAmount: "",
+            },
+            filledForm.values,
+            values,
+          ),
+        );
+      }
     }
-
-    if (nextAccount.id !== fixedExpenseEditingId) {
-      setFixedExpenseEditingId(nextAccount.id);
-    }
-    fillFixedExpenseEditForm(nextAccount);
-  }, [
-    fillFixedExpenseEditForm,
-    fixedExpenseAccounts,
-    fixedExpenseEditingId,
-    fixedExpenseFormMode,
-    resetFixedExpenseCreateForm,
-    selectedFixedExpenseAccount,
-  ]);
+  }
 
   const handleFixedExpenseModeChange = (mode: InlineFormMode) => {
     setFixedExpenseFormMode(mode);
@@ -581,6 +607,8 @@ export function useFixedExpenseForm({
             .map((item) => (keptIds.has(item.id) ? { ...item, memo: nextMemo } : item)),
         );
       }
+      // 고치던 종료일을 남기면 다시 저장할 때 종료 처리가 되돌아가므로 처리한 값으로 새로 채운다.
+      setFilledForm((current) => (current?.id === account.id ? null : current));
     } catch (error) {
       const message = error instanceof Error ? error.message : "고정지출 종료 중 오류가 발생했습니다.";
       alert(message);

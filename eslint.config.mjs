@@ -5,22 +5,6 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
-  // eslint-plugin-react-hooks 7.1(eslint-config-next 16.5)이 새로 잡아내는 기존 코드입니다.
-  // effect를 고치기 전까지 아래 파일만 경고로 두고, 다른 파일에서는 계속 오류입니다.
-  {
-    files: [
-      "src/app/_home/HomeClient.tsx",
-      // HomeClient.tsx에서 effect를 그대로 옮긴 훅입니다.
-      "src/app/_home/useEntryForm.ts",
-      // HomeClient.tsx에서 effect를 그대로 옮긴 훅입니다.
-      "src/app/_home/useFixedExpenseForm.ts",
-      // HomeClient.tsx에서 effect를 그대로 옮긴 훅입니다.
-      "src/app/_home/useSavingsForm.ts",
-      // app/invest/page.tsx에서 effect를 그대로 옮긴 훅입니다.
-      "src/app/_invest/useStockQuotes.ts",
-    ],
-    rules: { "react-hooks/set-state-in-effect": "warn" },
-  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:
