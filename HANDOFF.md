@@ -1,3 +1,15 @@
+# 2026-12-23 리팩터링 5-1단계: 대시보드 계산 로직 분리
+
+**변경:** `origin/main`에서 만든 `refactor/stage-5-1-dashboard-logic` 브랜치. 동작 변경, 새 의존성, DB 변경 없음.
+
+- 코드를 옮기기 전에 현재 동작 고정 테스트 추가: `e2e/dashboard-recurring.spec.ts`(데모 모드의 적금·고정지출·내역 조작 뒤 요약 금액), `src/app/_home/HomeClient.recurring.test.tsx`(비데모 분기의 API 함수·인자·순서와 실패 경로).
+- `HomeClient.tsx`의 순수 계산을 `recurringPayments.ts`(납입 유효 상태·일시정지·소유자별 묶기), `recurringAccounts.ts`(적금·고정지출 계좌 계산, 선택 월 거르기), `dashboardItems.ts`(내역 유형, 저장 납입 변환, 상세 정렬, 카테고리 비율)로 분리하고 단위 테스트 추가. 3,672줄 → 3,263줄.
+- 그대로 옮기지 않은 부분: 반복되던 납입 변환·묶기·거르기 코드를 공용 함수로 합침. 달력 날짜 지도는 같은 코드인 `getDateMap`을 사용.
+
+**검증:** 새 E2E와 컴포넌트 테스트는 수정 전 `HomeClient`에서 먼저 통과(E2E 16/16 3회, vitest 33/33). 분리 후 `npx eslint src next.config.ts e2e` 오류 0, 경고 11. `npx tsc --noEmit` 통과. vitest(`--no-experimental-webstorage`, `.claude/**` 제외) 496/496. 더미 Supabase 값의 `npm run build`와 `next start`에서 전체 E2E 54/54(데스크톱·모바일), 새 E2E 3회 16/16. 실제 Supabase 저장과 배포 환경은 확인하지 않았습니다.
+
+**남은 일:** 5-2단계에서 JSX와 상태 분리. 테스트가 현재 동작으로 고정한 것 중 메모 방식 정기 항목의 "이번 달 일시정지 취소"가 해제되지 않는 문제는 따로 결정.
+
 # 2026-12-23 보안 개선 4-1단계: CSP 강제 적용
 
 **변경:** `origin/main`에서 만든 `security/stage-4-csp` 브랜치. 새 의존성, DB 변경 없음.
