@@ -1,3 +1,4 @@
+import { fetchAllRows } from "@/lib/api/pagination";
 import { requireUser, toDataError } from "@/lib/api/session";
 import { supabase } from "@/lib/supabase/client";
 import type {
@@ -97,23 +98,22 @@ export const getFixedExpensePaymentsByRange = async (
 ) => {
   const userId = await getCurrentUserId();
 
-  let query = supabase
-    .from("fixed_expense_payments")
-    .select("*")
-    .eq("user_id", userId)
-    .gte("payment_date", from)
-    .lte("payment_date", to)
-    .order("payment_date", { ascending: false });
+  return fetchAllRows<FixedExpensePayment>((start, end, count) => {
+    let query = supabase
+      .from("fixed_expense_payments")
+      .select("*", { count })
+      .eq("user_id", userId)
+      .gte("payment_date", from)
+      .lte("payment_date", to)
+      .order("payment_date", { ascending: false })
+      .order("id", { ascending: true });
 
-  if (!options.includeCancelled) {
-    query = query.neq("status", "cancelled");
-  }
+    if (!options.includeCancelled) {
+      query = query.neq("status", "cancelled");
+    }
 
-  const { data, error } = await query;
-
-  if (error) throw toDataError(error);
-
-  return (data || []) as FixedExpensePayment[];
+    return query.range(start, end);
+  });
 };
 
 export const updateFixedExpenseRule = async (
