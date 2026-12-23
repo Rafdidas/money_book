@@ -566,6 +566,10 @@
         box-shadow: 0 8px 24px rgb(15 23 42 / 12%);
       }
 
+      .detail-bulk-actions__amount {
+        white-space: nowrap;
+      }
+
       .detail-bulk-actions__buttons {
         display: flex;
         gap: 8px;

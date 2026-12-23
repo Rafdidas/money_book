@@ -225,8 +225,7 @@ export default function DashboardDetailSection({
       </div>
       {detailBulkSummary.count > 0 ? (
         <DetailBulkActionBar
-          count={detailBulkSummary.count}
-          total={detailBulkSummary.total}
+          summary={detailBulkSummary}
           isDeleting={isDetailBulkDeleting}
           onClear={clearDetailSelection}
           onDelete={handleBulkDetailDelete}

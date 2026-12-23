@@ -1,3 +1,26 @@
+# 2026-12-23 선택 삭제 합계를 수입/지출/저축으로 분리
+
+**변경:** `refactor/stage-5-2b-entry-form` 브랜치(분리 작업과 별개). 새 의존성, DB 변경 없음. 삭제 동작, API, 선택 로직은 그대로.
+
+- 하단 바와 삭제 확인창의 합계를 수입 · 지출 · 저축(투자 포함)으로 나눠 표시. 0원 그룹은 숨기고, 모두 0원이면 금액 부분을 뺌. 두 곳 모두 `detailBulkDelete.ts`의 `getDetailBulkAmountLabels`를 사용.
+- 분류는 `dashboardSummary.ts`의 저축·투자 판별 함수를 재사용. 선택한 항목은 상태와 상관없이 전부 셈.
+- 확인창 금액 표기를 `₩`에서 바와 같은 `원`으로 통일. `page.scss`에서 금액 묶음만 nowrap 처리.
+
+**검증:** 바꾼 테스트 15건이 수정 전 코드에서 실패하는 것을 확인. `npx eslint src next.config.ts e2e` 오류 0, 경고 11. `npx tsc --noEmit` 통과. vitest(`--no-experimental-webstorage`, `.claude/**` 제외) 682/682. `npm run build` 통과. 375px 너비는 빌드된 CSS를 적용한 정적 마크업(Edge)에서 금액 묶음이 끊기지 않는 것을 확인. 더미 Supabase 값의 `next start`에서 전체 E2E 54/54, 데모 모드 1280px·375px에서 바와 확인창 문구를 확인(가로 넘침 없음).
+
+# 2026-12-23 대시보드 내역 추가/수정 분리 (동작 변화 없음)
+
+**변경:** `refactor/stage-5-2b-entry-form` 브랜치. 새 의존성, DB, SCSS 변경 없음.
+
+- `HomeClient.tsx`에서 `EntryFormCard.tsx`와 폼 상태·계산·저장·삭제 훅 `useEntryForm.ts`를 분리(2,872줄 → 2,391줄).
+- 훅은 HomeClient에서 호출해 로딩 실패로 본문이 언마운트돼도 입력값이 남음. 카테고리 관리 모달은 HomeClient에 두고 훅의 값과 핸들러를 연결.
+- 삭제 뒤 추가 모드로 돌아가는 세 곳의 같은 코드는 훅 안 함수 하나로 합침(조건은 각각 그대로).
+- effect를 옮겨 온 `useEntryForm.ts`를 `eslint.config.mjs`의 `set-state-in-effect` 경고 목록에 추가.
+
+**검증:** 새 테스트 `HomeClient.entryForm.test.tsx` 30건이 옮기기 전 코드와 옮긴 뒤 코드에서 수정 없이 통과. 고정 날짜·데이터의 추가·직접 입력·투자·수정 화면 렌더 HTML과 입력값이 전후 동일(비교 파일은 남기지 않음). `npx eslint src next.config.ts e2e` 오류 0, 경고 11. `npx tsc --noEmit` 통과. vitest(`--no-experimental-webstorage`, `.claude/**` 제외) 671/671. `npm run build` 통과. 더미 Supabase 값의 `next start`에서 전체 E2E 54/54(데스크톱·모바일). 로그인 상태의 화면은 확인하지 않았습니다.
+
+**남은 일:** 5-2의 3차(적금·고정지출) 분리. 수정 모드에서 선택일을 바꾸면 저장하지 않은 입력이 저장된 값으로 다시 채워짐(기존 동작).
+
 # 2026-12-23 대시보드 표시 영역 분리 (동작 변화 없음)
 
 **변경:** `refactor/stage-5-2a-display-sections` 브랜치. 새 의존성, DB, SCSS 변경 없음.

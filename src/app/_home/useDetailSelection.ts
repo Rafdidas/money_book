@@ -8,12 +8,12 @@ import type { Expense } from "@/types/expense";
 import { getSortedDetailItems, type DetailSort, type DetailSortKey } from "./dashboardItems";
 import { getDetailFilterCategories, getDetailFilterSummary } from "./dashboardSummary";
 import {
+  getDetailBulkAmountLabels,
   getDetailBulkSelectionSummary,
   getSelectableDetailIds,
   pruneSelectedDetailIds,
 } from "./detailBulkDelete";
 import type { DashboardExpense } from "./recurringPayments";
-import { formatCurrency } from "./utils";
 
 type UseDetailSelectionOptions = {
   displayMonthlyExpenses: DashboardExpense[];
@@ -119,8 +119,10 @@ export function useDetailSelection({
     const ids = selectedItems.map((item) => item.id);
     const deletedIds = new Set(ids);
     const summary = getDetailBulkSelectionSummary(selectedItems, deletedIds);
+    const amounts = getDetailBulkAmountLabels(summary).join(" · ");
+    const target = amounts ? `${amounts}의 내역이` : "선택한 내역이";
     const confirmed = await confirm(`선택한 내역 ${summary.count}건을 삭제할까요?`, {
-      description: `합계 ${formatCurrency(summary.total)}의 내역이 삭제됩니다. 이 작업은 되돌릴 수 없습니다.`,
+      description: `${target} 삭제됩니다. 이 작업은 되돌릴 수 없습니다.`,
       confirmText: "삭제",
       cancelText: "취소",
     });
