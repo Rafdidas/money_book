@@ -1,3 +1,14 @@
+# 2026-12-23 투자 화면 표시 카드 분리 (동작 변화 없음)
+
+**변경:** `refactor/stage-5-3b-invest-sections` 브랜치. 새 의존성, DB, SCSS 변경 없음.
+
+- `app/invest/page.tsx`의 표시 JSX를 `src/app/_invest/`의 `InvestSummaryCards`, `InvestLimitSection`, `InvestAllocationSection`, `InvestHoldingsTable`, `InvestDetailSection`으로 분리(1,286줄 → 814줄).
+- 상태, effect, 핸들러, 저장 코드는 page에 두고 props로 전달. 헤더와 종목 추가/수정 패널은 옮기지 않음.
+
+**검증:** 추가한 화면 테스트 5건이 옮기기 전 코드와 옮긴 뒤 코드에서 통과. 고정 시각·데이터의 28개 화면 상태에서 렌더 HTML과 입력값이 전후 동일(비교 파일은 남기지 않음). 옮긴 JSX는 공백을 빼면 이전 코드와 줄 단위로 동일. `npx eslint src next.config.ts e2e` 오류 0, 경고 11. `npx tsc --noEmit` 통과. vitest(`--no-experimental-webstorage`, `.claude/**` 제외) 852/852. `npm run build` 통과. 더미 Supabase 값의 `next start`에서 전체 E2E 54/54. 데모 모드 1280px·375px의 기본·수정 화면 캡처가 옮기기 전과 픽셀까지 동일. 로그인 상태의 화면은 확인하지 않았습니다.
+
+**남은 일:** 5-3의 3차(검색·폼·종가 훅).
+
 # 2026-12-23 투자 수정 폼 정밀도와 옛 브라우저 기록 이전
 
 **변경:** `fix/invest-precision-and-legacy` 브랜치. 새 의존성, DB, SCSS 변경 없음.

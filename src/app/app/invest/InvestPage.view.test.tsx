@@ -382,3 +382,127 @@ describe("정렬과 선택", () => {
     expect(view.text(view.get(".invest-detail--daily"))).toContain("최근 종가 업데이트 후 표시");
   });
 });
+
+describe("표시 속성", () => {
+  const classes = (view: View, selector: string) =>
+    view.all(selector).map((element) => element.className);
+  const bars = (view: View, selector: string) =>
+    view.all(`${selector} [role=progressbar]`).map((bar) => [
+      bar.getAttribute("aria-label"),
+      bar.getAttribute("aria-valuemin"),
+      bar.getAttribute("aria-valuemax"),
+      bar.getAttribute("aria-valuenow"),
+      (bar.firstElementChild as HTMLElement).style.width,
+    ]);
+
+  it("요약의 손익 색상은 이익, 손실, 평가 전을 구분한다", async () => {
+    const selector = ".invest-summary--item strong, .invest-summary--item > span.caption--md";
+    const gain = await setup({ stocks: holdings });
+    expect(classes(gain, selector)).toEqual([
+      "title--md",
+      "title--md color-red",
+      "title--md color-red",
+      "title--md color-red",
+      "caption--md color-red",
+    ]);
+    gain.unmount();
+
+    const loss = await setup({ stocks: [kakao] });
+    expect(classes(loss, selector).slice(1)).toEqual([
+      "title--md color-blue",
+      "title--md color-blue",
+      "title--md color-blue",
+      "caption--md color-blue",
+    ]);
+    loss.unmount();
+
+    const pending = await setup({ stocks: [unquoted] });
+    expect(classes(pending, selector).slice(1)).toEqual([
+      "title--md ",
+      "title--md ",
+      "title--md ",
+      "caption--md color-gray",
+    ]);
+  });
+
+  it("한도와 비중 막대에 이름과 범위를 표시한다", async () => {
+    const view = await setup({ stocks: [eco, kakao], limits: { ISA: 0, PENSION: 50000 } });
+
+    expect(view.text(view.get(".invest-limits--heading"))).toContain("2026년 입력 한도 기준");
+    expect(view.limitCards().map((card) => view.text(card.querySelector("h4 + span")))).toEqual([
+      "2026년",
+      "2026년",
+    ]);
+    expect(view.limitCards()[0].querySelector(".tr strong")).not.toHaveClass("color-red");
+    expect(bars(view, ".invest-limit-card")).toEqual([
+      ["ISA 사용률", "0", "100", "0", "0%"],
+      ["연금저축 사용률", "0", "100", "100", "100%"],
+    ]);
+    expect(bars(view, ".invest-allocation-card")[0]).toEqual([
+      "카카오 비중 64.3%",
+      "0",
+      "100",
+      "64.3",
+      expect.stringMatching(/^64\.28/),
+    ]);
+  });
+
+  it("표의 전일 대비 색상과 키 입력의 기본 동작 차단, 선택 해제를 유지한다", async () => {
+    const view = await setup({ stocks: [...holdings, unquoted] });
+    const daily = (index: number) =>
+      [...view.rows()[index].querySelectorAll("td:nth-child(5) > *")].map((el) => el.className);
+
+    expect(daily(0)).toEqual(["label--lg color-red", "caption--md color-red"]);
+    expect(daily(2)).toEqual(["label--lg color-blue", "caption--md color-blue"]);
+    expect(daily(4)).toEqual(["label--lg color-gray", "caption--md color-gray"]);
+    expect(fireEvent.keyDown(view.rows()[1], { key: "a" })).toBe(true);
+    expect(fireEvent.keyDown(view.rows()[1], { key: "Enter" })).toBe(false);
+    expect(fireEvent.keyDown(view.rows()[2], { key: " " })).toBe(false);
+    expect(view.rows().map((row) => row.getAttribute("aria-pressed"))).toEqual([
+      "false",
+      "false",
+      "true",
+      "false",
+      "false",
+    ]);
+    expect(view.rows()[0]).not.toHaveClass("is-selected");
+  });
+
+  it("상세 지표를 종가가 있을 때와 없을 때로 나눠 표시한다", async () => {
+    const view = await setup({ stocks: [kakao, unquoted] });
+    const metrics = () =>
+      view.all(".invest-detail--metrics > div").map((item) => [...item.children].map(view.text));
+    const tones = () =>
+      classes(view, ".invest-detail--daily strong.label--lg, .invest-detail--metrics > div:last-child strong");
+
+    expect(metrics()).toEqual([
+      ["보유 수량", "4주"],
+      ["평균 매입가", "50,000원"],
+      ["평가금액", "180,000원"],
+      ["평가손익", "-20,000원"],
+    ]);
+    expect(tones()).toEqual(["label--lg color-blue", "label--lg color-blue"]);
+
+    await view.click(view.rows()[1]);
+    expect(metrics().slice(2)).toEqual([
+      ["평가금액", "-"],
+      ["평가손익", "-"],
+    ]);
+    expect(view.text(view.get(".invest-detail--daily"))).toBe(
+      "최근 종가-전일 대비최근 종가 업데이트 후 표시",
+    );
+    expect(tones()).toEqual(["label--lg color-gray", "label--lg "]);
+  });
+
+  it("메모 없는 기록은 메모 줄을 그리지 않고, 누른 기록을 수정 폼에 채운다", async () => {
+    const view = await setup({ stocks: holdings });
+    expect(view.purchases().map((item) => item.length)).toEqual([3, 2]);
+
+    await view.click(view.purchaseButton(1, "수정"));
+    expect([view.date().value, view.quantity().value, view.price().value]).toEqual([
+      "2025-11-10",
+      "5",
+      "60,000",
+    ]);
+  });
+});
