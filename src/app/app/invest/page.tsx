@@ -4,11 +4,48 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AppIcon from "@/components/common/AppIcon";
 import SideMenu from "@/components/common/SideMenu";
 import { useAppAlert } from "@/components/app-alert/AppAlertProvider";
-import { Badge, type BadgeTone } from "@/components/ui/Badge";
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Select, TextInput } from "@/components/ui/FormControl";
 import { useAppData } from "@/app/providers";
+import {
+  getAccountLimitSummaries,
+  getInvestmentGroupKey,
+  getInvestmentTotals,
+  getLatestQuoteBaseDate,
+  getLatestQuoteUpdatedAt,
+  getPortfolioAllocations,
+  getPurchaseRecords,
+  limitAccountTypes,
+  summarizeInvestments,
+  toInvestmentStockPayload,
+} from "@/app/_invest/calculations";
+import {
+  ACCOUNT_BADGE_TONES,
+  SECTION_BADGE_TONES,
+  formatKoreanWon,
+  formatSignedPercent,
+  formatSignedWon,
+  getChangeClassName,
+  investmentAccountLabel,
+} from "@/app/_invest/format";
+import {
+  createDemoInvestmentStocks,
+  createDemoStockQuotes,
+  currentDemoStockHoldingsVersion,
+  getInvestmentAccountLimitsStorageKey,
+  getStockAutoRefreshKey,
+  getStockHoldingsStorageKey,
+  readStoredInvestmentAccountLimits,
+  readStoredInvestmentStocks,
+  readStoredStockQuotes,
+  shouldRefreshStockQuotes,
+  writeStoredInvestmentAccountLimits,
+  writeStoredInvestmentStocks,
+  writeStoredStockQuotes,
+} from "@/app/_invest/storage";
+import type { InvestmentSummary, StockSort, StockSortKey } from "@/app/_invest/types";
 import {
   DEMO_INVESTMENT_OWNER_KEY,
   DEMO_STOCK_HOLDINGS_VERSION_STORAGE_KEY,
@@ -25,13 +62,12 @@ import {
 import type {
   InvestmentAccountLimits,
   InvestmentAccountType,
-  InvestmentCurrency,
   InvestmentStock,
   LimitAccountType,
   StockQuote,
   StockSearchItem,
 } from "@/types/stock";
-import { formatDate } from "@/utils/date";
+import { formatWon } from "@/utils/money";
 import {
   formatDecimalInput,
   formatIntegerInput,
@@ -40,289 +76,9 @@ import {
 import { normalizeStockSearchText } from "@/utils/stock";
 import "../../invest/invest.scss";
 
-const formatWon = (value: number) =>
-  `${value < 0 ? "-" : ""}${Math.round(Math.abs(value)).toLocaleString()}원`;
-const formatKoreanNumber = (value: number) => {
-  const units = [
-    { value: 1000, label: "천" },
-    { value: 100, label: "백" },
-    { value: 10, label: "십" },
-  ];
-  let remainder = value;
-  let result = "";
-
-  units.forEach((unit) => {
-    const count = Math.floor(remainder / unit.value);
-    if (!count) return;
-    result += `${count === 1 ? "" : count}${unit.label}`;
-    remainder %= unit.value;
-  });
-
-  return `${result}${remainder || ""}`;
-};
-const formatKoreanWon = (value: number) => {
-  const roundedValue = Math.floor(value);
-  if (!roundedValue) return "";
-  if (roundedValue < 10000) return formatWon(roundedValue);
-
-  const eok = Math.floor(roundedValue / 100000000);
-  const man = Math.floor((roundedValue % 100000000) / 10000);
-  const parts = [];
-
-  if (eok) parts.push(`${formatKoreanNumber(eok)}억`);
-  if (man) parts.push(`${formatKoreanNumber(man)}만`);
-
-  return `${parts.join(" ")}원`;
-};
-const stockAutoRefreshKeyPrefix = "money-book-stock-last-refresh";
-const stockHoldingsStoragePrefix = "money-book:stock-holdings";
-const stockQuotesStoragePrefix = "money-book:stock-quotes";
-const investmentAccountLimitsStoragePrefix = "money-book:investment-account-limits";
-const currentDemoStockHoldingsVersion = "1";
 const stockSearchResultCache = new Map<string, StockSearchItem[]>();
 const stockSearchResultCacheLimit = 50;
 const stockQuoteBatchSize = 20;
-
-type StockSortKey = "name" | "totalProfit" | "averagePrice" | "totalCost" | "dailyProfit";
-type SortDirection = "asc" | "desc";
-type StockSort = {
-  key: StockSortKey;
-  direction: SortDirection;
-} | null;
-
-type InvestmentSummary = {
-  groupKey: string;
-  symbol: string;
-  name: string;
-  market: string;
-  accountType: InvestmentAccountType;
-  currency: InvestmentCurrency;
-  quantity: number;
-  totalCost: number;
-  averagePrice: number;
-  currentPrice: number;
-  currentValue: number;
-  totalProfit: number;
-  totalProfitRate: number;
-  dailyProfit: number;
-  dailyProfitRate: number;
-  hasQuote: boolean;
-};
-
-type InvestmentAllocation = {
-  key: string;
-  label: string;
-  detail: string;
-  currentValue: number;
-  rate: number;
-};
-
-const getChangeClassName = (value: number) =>
-  value > 0 ? "color-red" : value < 0 ? "color-blue" : "color-gray";
-const investmentAccountLabel: Record<InvestmentAccountType, string> = {
-  GENERAL: "일반계좌",
-  ISA: "ISA",
-  PENSION: "연금저축",
-};
-const ACCOUNT_BADGE_TONES: Record<LimitAccountType, BadgeTone> = {
-  ISA: "violet",
-  PENSION: "success",
-};
-const SECTION_BADGE_TONES: Record<string, BadgeTone> = {
-  "종목별 비중": "info",
-  "계좌별 배분": "violet",
-  "시장별 배분": "success",
-  "통화별 배분": "teal",
-};
-const limitAccountTypes: LimitAccountType[] = ["ISA", "PENSION"];
-const formatSignedPercent = (value: number) =>
-  `${value > 0 ? "+" : ""}${value.toFixed(1)}%`;
-const formatSignedWon = (value: number) =>
-  `${value > 0 ? "+" : value < 0 ? "-" : ""}${Math.round(Math.abs(value)).toLocaleString()}원`;
-const formatBaseDate = (baseDate: string | undefined) => {
-  if (!baseDate || !/^\d{8}$/.test(baseDate)) return "";
-  return `${baseDate.slice(0, 4)}.${baseDate.slice(4, 6)}.${baseDate.slice(6, 8)}`;
-};
-const getStockAutoRefreshKey = (ownerKey: string) =>
-  `${stockAutoRefreshKeyPrefix}:${ownerKey || "local"}`;
-const shouldRefreshStockQuotes = (ownerKey: string) => {
-  if (typeof window === "undefined") return false;
-  const lastRefresh = Number(window.localStorage.getItem(getStockAutoRefreshKey(ownerKey)) || 0);
-  if (!lastRefresh) return true;
-  return Date.now() - lastRefresh >= 1000 * 60 * 60 * 12;
-};
-
-const getStockHoldingsStorageKey = (ownerKey: string) =>
-  `${stockHoldingsStoragePrefix}:${ownerKey || "local"}`;
-const getInvestmentGroupKey = (stock: {
-  accountType: InvestmentAccountType;
-  market: string;
-  symbol: string;
-  currency: InvestmentCurrency;
-}) => `${stock.accountType}:${stock.market}:${stock.symbol}:${stock.currency}`;
-const toInvestmentStockPayload = (stock: InvestmentStock) => ({
-  symbol: stock.symbol,
-  name: stock.name,
-  market: stock.market,
-  quantity: stock.quantity,
-  unitPrice: stock.unitPrice,
-  purchaseDate: stock.purchaseDate,
-  accountType: stock.accountType,
-  currency: stock.currency,
-  memo: stock.memo,
-});
-
-const readStoredInvestmentStocks = (ownerKey: string): InvestmentStock[] => {
-  if (typeof window === "undefined") return [];
-
-  try {
-    const parsed = JSON.parse(
-      window.localStorage.getItem(getStockHoldingsStorageKey(ownerKey)) || "[]",
-    ) as Partial<InvestmentStock>[];
-
-    return parsed.flatMap((item) => {
-      if (
-        typeof item.id !== "string" ||
-        typeof item.createdAt !== "string" ||
-        typeof item.symbol !== "string" ||
-        typeof item.name !== "string" ||
-        typeof item.market !== "string" ||
-        typeof item.quantity !== "number" ||
-        typeof item.unitPrice !== "number" ||
-        (item.purchaseDate !== null && typeof item.purchaseDate !== "string")
-      ) {
-        return [];
-      }
-
-      return [{
-        ...item,
-        accountType: item.accountType ?? "GENERAL",
-        currency: "KRW",
-        memo: typeof item.memo === "string" ? item.memo : "",
-      } as InvestmentStock];
-    });
-  } catch {
-    return [];
-  }
-};
-
-const writeStoredInvestmentStocks = (ownerKey: string, stocks: InvestmentStock[]) => {
-  if (typeof window === "undefined") return;
-  window.localStorage.setItem(getStockHoldingsStorageKey(ownerKey), JSON.stringify(stocks));
-};
-
-const getStockQuotesStorageKey = (ownerKey: string) =>
-  `${stockQuotesStoragePrefix}:${ownerKey || "local"}`;
-
-const readStoredStockQuotes = (ownerKey: string): Record<string, StockQuote> => {
-  if (typeof window === "undefined") return {};
-
-  try {
-    const stored = JSON.parse(
-      window.localStorage.getItem(getStockQuotesStorageKey(ownerKey)) || "{}",
-    ) as Record<string, Partial<StockQuote>>;
-
-    return Object.entries(stored).reduce<Record<string, StockQuote>>((quotes, [symbol, quote]) => {
-      if (
-        typeof quote.symbol === "string" &&
-        typeof quote.currentPrice === "number" &&
-        typeof quote.dailyChange === "number" &&
-        typeof quote.dailyChangeRate === "number" &&
-        typeof quote.updatedAt === "string"
-      ) {
-        quotes[symbol] = quote as StockQuote;
-      }
-      return quotes;
-    }, {});
-  } catch {
-    return {};
-  }
-};
-
-const writeStoredStockQuotes = (ownerKey: string, quotes: Record<string, StockQuote>) => {
-  if (typeof window === "undefined") return;
-  window.localStorage.setItem(getStockQuotesStorageKey(ownerKey), JSON.stringify(quotes));
-};
-
-const getInvestmentAccountLimitsStorageKey = (ownerKey: string, year: number) =>
-  `${investmentAccountLimitsStoragePrefix}:${ownerKey || "local"}:${year}`;
-
-const readStoredInvestmentAccountLimits = (
-  ownerKey: string,
-  year: number,
-): InvestmentAccountLimits => {
-  if (typeof window === "undefined") return { ISA: 0, PENSION: 0 };
-
-  try {
-    const stored = JSON.parse(
-      window.localStorage.getItem(getInvestmentAccountLimitsStorageKey(ownerKey, year)) || "{}",
-    ) as Partial<InvestmentAccountLimits>;
-
-    return {
-      ISA: typeof stored.ISA === "number" && stored.ISA >= 0 ? stored.ISA : 0,
-      PENSION: typeof stored.PENSION === "number" && stored.PENSION >= 0 ? stored.PENSION : 0,
-    };
-  } catch {
-    return { ISA: 0, PENSION: 0 };
-  }
-};
-
-const writeStoredInvestmentAccountLimits = (
-  ownerKey: string,
-  year: number,
-  limits: InvestmentAccountLimits,
-) => {
-  if (typeof window === "undefined") return;
-  window.localStorage.setItem(
-    getInvestmentAccountLimitsStorageKey(ownerKey, year),
-    JSON.stringify(limits),
-  );
-};
-
-const createDemoInvestmentStocks = (referenceDate: Date): InvestmentStock[] => {
-  const formatPurchaseDate = (monthOffset: number, day: number) =>
-    formatDate(new Date(referenceDate.getFullYear(), referenceDate.getMonth() + monthOffset, day));
-
-  return [
-    {
-      id: "demo-stock-samsung-current",
-      symbol: "005930",
-      name: "삼성전자",
-      market: "KOSPI",
-      quantity: 6,
-      unitPrice: 70000,
-      purchaseDate: formatPurchaseDate(0, 8),
-      createdAt: new Date().toISOString(),
-      accountType: "ISA",
-      currency: "KRW",
-      memo: "ISA 장기 보유",
-    },
-    {
-      id: "demo-stock-samsung-prev",
-      symbol: "005930",
-      name: "삼성전자",
-      market: "KOSPI",
-      quantity: 5,
-      unitPrice: 70000,
-      purchaseDate: formatPurchaseDate(-1, 8),
-      createdAt: new Date().toISOString(),
-      accountType: "GENERAL",
-      currency: "KRW",
-      memo: "일반계좌 적립식 매수",
-    },
-  ];
-};
-
-const createDemoStockQuotes = (): Record<string, StockQuote> => ({
-  "005930": {
-    symbol: "005930",
-    currentPrice: 74500,
-    dailyChange: 900,
-    dailyChangeRate: 1.22,
-    baseDate: formatDate(new Date()).replaceAll("-", ""),
-    updatedAt: new Date().toISOString(),
-  },
-});
 
 export default function InvestPage() {
   const today = useMemo(() => new Date(), []);
@@ -365,178 +121,22 @@ export default function InvestPage() {
   const stockSearchRequestId = useRef(0);
   const storageOwnerKey = isDemoMode ? DEMO_INVESTMENT_OWNER_KEY : displayEmail || "local";
 
-  const investmentSummaries = useMemo<InvestmentSummary[]>(() => {
-    const grouped = investmentStocks.reduce<Record<string, InvestmentSummary>>((acc, stock) => {
-      const quote = stockQuotes[stock.symbol];
-      const totalCost = stock.quantity * stock.unitPrice;
-      const groupKey = getInvestmentGroupKey(stock);
-
-      if (!acc[groupKey]) {
-        acc[groupKey] = {
-          groupKey,
-          symbol: stock.symbol,
-          name: stock.name,
-          market: stock.market,
-          accountType: stock.accountType,
-          currency: stock.currency,
-          quantity: 0,
-          totalCost: 0,
-          averagePrice: 0,
-          currentPrice: quote?.currentPrice ?? 0,
-          currentValue: 0,
-          totalProfit: 0,
-          totalProfitRate: 0,
-          dailyProfit: 0,
-          dailyProfitRate: 0,
-          hasQuote: Boolean(quote),
-        };
-      }
-
-      acc[groupKey].quantity += stock.quantity;
-      acc[groupKey].totalCost += totalCost;
-      acc[groupKey].currentPrice = quote?.currentPrice ?? acc[groupKey].currentPrice;
-      acc[groupKey].dailyProfitRate = quote?.dailyChangeRate ?? acc[groupKey].dailyProfitRate;
-      acc[groupKey].dailyProfit += (quote?.dailyChange ?? 0) * stock.quantity;
-      acc[groupKey].hasQuote = acc[groupKey].hasQuote || Boolean(quote);
-
-      return acc;
-    }, {});
-
-    const summaries = Object.values(grouped).map((summary) => {
-      const averagePrice = summary.quantity ? summary.totalCost / summary.quantity : 0;
-      const currentValue = summary.currentPrice * summary.quantity;
-      const totalProfit = summary.currentPrice ? currentValue - summary.totalCost : 0;
-
-      return {
-        ...summary,
-        averagePrice,
-        currentValue,
-        totalProfit,
-        totalProfitRate: summary.totalCost ? (totalProfit / summary.totalCost) * 100 : 0,
-      };
-    });
-
-    if (!stockSort) return summaries;
-
-    return [...summaries].sort((left, right) => {
-      const multiplier = stockSort.direction === "asc" ? 1 : -1;
-      if (stockSort.key === "name") {
-        return left.name.localeCompare(right.name, "ko") * multiplier;
-      }
-      return (left[stockSort.key] - right[stockSort.key]) * multiplier;
-    });
-  }, [investmentStocks, stockQuotes, stockSort]);
+  const investmentSummaries = useMemo<InvestmentSummary[]>(
+    () => summarizeInvestments(investmentStocks, stockQuotes, stockSort),
+    [investmentStocks, stockQuotes, stockSort],
+  );
   const stockSymbols = useMemo(
     () => [...new Set(investmentStocks.map((stock) => stock.symbol))],
     [investmentStocks],
   );
-  const investmentTotals = useMemo(() => {
-    const totalCost = investmentSummaries.reduce((sum, stock) => sum + stock.totalCost, 0);
-    const currentValue = investmentSummaries.reduce((sum, stock) => sum + stock.currentValue, 0);
-    const totalProfit = currentValue - totalCost;
-    const dailyProfit = investmentSummaries.reduce((sum, stock) => sum + stock.dailyProfit, 0);
-    const previousValue = currentValue - dailyProfit;
-    const isValuationReady =
-      investmentSummaries.length > 0 &&
-      investmentSummaries.every((stock) => stock.hasQuote);
-
-    return {
-      totalCost,
-      currentValue,
-      totalProfit,
-      totalProfitRate: totalCost ? (totalProfit / totalCost) * 100 : 0,
-      dailyProfit,
-      dailyProfitRate: previousValue ? (dailyProfit / previousValue) * 100 : 0,
-      isValuationReady,
-    };
-  }, [investmentSummaries]);
-  const portfolioAllocations = useMemo(() => {
-    const toAllocations = (
-      items: Array<Omit<InvestmentAllocation, "rate">>,
-    ): InvestmentAllocation[] =>
-      items
-        .filter((item) => item.currentValue > 0)
-        .map((item) => ({
-          ...item,
-          rate: investmentTotals.currentValue
-            ? (item.currentValue / investmentTotals.currentValue) * 100
-            : 0,
-        }))
-        .sort((left, right) => right.currentValue - left.currentValue);
-
-    const stockAllocations = investmentSummaries.reduce<
-      Record<string, Omit<InvestmentAllocation, "rate">>
-    >((acc, stock) => {
-      const key = `${stock.market}:${stock.symbol}:${stock.currency}`;
-
-      if (!acc[key]) {
-        acc[key] = {
-          key,
-          label: stock.name,
-          detail: `${stock.symbol} · ${stock.market}`,
-          currentValue: 0,
-        };
-      }
-
-      acc[key].currentValue += stock.currentValue;
-      return acc;
-    }, {});
-
-    const accountAllocations = investmentSummaries.reduce<
-      Record<string, Omit<InvestmentAllocation, "rate">>
-    >((acc, stock) => {
-      if (!acc[stock.accountType]) {
-        acc[stock.accountType] = {
-          key: stock.accountType,
-          label: investmentAccountLabel[stock.accountType],
-          detail: "계좌별 평가금액",
-          currentValue: 0,
-        };
-      }
-
-      acc[stock.accountType].currentValue += stock.currentValue;
-      return acc;
-    }, {});
-
-    const marketAllocations = investmentSummaries.reduce<
-      Record<string, Omit<InvestmentAllocation, "rate">>
-    >((acc, stock) => {
-      if (!acc[stock.market]) {
-        acc[stock.market] = {
-          key: stock.market,
-          label: stock.market,
-          detail: "시장별 평가금액",
-          currentValue: 0,
-        };
-      }
-
-      acc[stock.market].currentValue += stock.currentValue;
-      return acc;
-    }, {});
-
-    const currencyAllocations = investmentSummaries.reduce<
-      Record<string, Omit<InvestmentAllocation, "rate">>
-    >((acc, stock) => {
-      if (!acc[stock.currency]) {
-        acc[stock.currency] = {
-          key: stock.currency,
-          label: stock.currency,
-          detail: "통화별 평가금액",
-          currentValue: 0,
-        };
-      }
-
-      acc[stock.currency].currentValue += stock.currentValue;
-      return acc;
-    }, {});
-
-    return [
-      { title: "종목별 비중", items: toAllocations(Object.values(stockAllocations)) },
-      { title: "계좌별 배분", items: toAllocations(Object.values(accountAllocations)) },
-      { title: "시장별 배분", items: toAllocations(Object.values(marketAllocations)) },
-      { title: "통화별 배분", items: toAllocations(Object.values(currencyAllocations)) },
-    ];
-  }, [investmentSummaries, investmentTotals.currentValue]);
+  const investmentTotals = useMemo(
+    () => getInvestmentTotals(investmentSummaries),
+    [investmentSummaries],
+  );
+  const portfolioAllocations = useMemo(
+    () => getPortfolioAllocations(investmentSummaries, investmentTotals.currentValue),
+    [investmentSummaries, investmentTotals.currentValue],
+  );
   const selectedSummary = useMemo(
     () =>
       investmentSummaries.find((stock) => stock.groupKey === selectedGroupKey) ??
@@ -545,68 +145,18 @@ export default function InvestPage() {
     [investmentSummaries, selectedGroupKey],
   );
   const selectedPurchaseRecords = useMemo(
-    () =>
-      selectedSummary
-        ? investmentStocks
-            .filter((stock) => getInvestmentGroupKey(stock) === selectedSummary.groupKey)
-            .sort((left, right) => {
-              if (left.purchaseDate && right.purchaseDate) {
-                return right.purchaseDate.localeCompare(left.purchaseDate);
-              }
-              if (left.purchaseDate) return -1;
-              if (right.purchaseDate) return 1;
-              return right.createdAt.localeCompare(left.createdAt);
-            })
-        : [],
+    () => getPurchaseRecords(investmentStocks, selectedSummary),
     [investmentStocks, selectedSummary],
   );
   const accountLimitSummaries = useMemo(
-    () =>
-      limitAccountTypes.map((accountType) => {
-        const investedAmount = investmentStocks
-          .filter(
-            (stock) =>
-              stock.accountType === accountType &&
-              stock.purchaseDate?.startsWith(`${limitYear}-`),
-          )
-          .reduce((sum, stock) => sum + stock.quantity * stock.unitPrice, 0);
-        const yearlyLimit = accountLimits[accountType];
-        const remainingAmount = yearlyLimit ? yearlyLimit - investedAmount : 0;
-        const usageRate = yearlyLimit ? (investedAmount / yearlyLimit) * 100 : 0;
-
-        return {
-          accountType,
-          investedAmount,
-          yearlyLimit,
-          remainingAmount,
-          usageRate,
-        };
-      }),
+    () => getAccountLimitSummaries(investmentStocks, accountLimits, limitYear),
     [accountLimits, investmentStocks, limitYear],
   );
-  const latestQuoteUpdatedAt = useMemo(() => {
-    const updatedTimes = Object.values(stockQuotes)
-      .map((quote) => new Date(quote.updatedAt).getTime())
-      .filter((value) => Number.isFinite(value));
-
-    if (!updatedTimes.length) return "";
-
-    return new Date(Math.max(...updatedTimes)).toLocaleString("ko-KR", {
-      month: "numeric",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  }, [stockQuotes]);
-  const latestQuoteBaseDate = useMemo(() => {
-    const baseDates = Object.values(stockQuotes)
-      .map((quote) => quote.baseDate)
-      .filter((baseDate): baseDate is string => Boolean(baseDate && /^\d{8}$/.test(baseDate)));
-
-    if (!baseDates.length) return "";
-
-    return formatBaseDate(baseDates.sort((left, right) => right.localeCompare(left))[0]);
-  }, [stockQuotes]);
+  const latestQuoteUpdatedAt = useMemo(
+    () => getLatestQuoteUpdatedAt(stockQuotes),
+    [stockQuotes],
+  );
+  const latestQuoteBaseDate = useMemo(() => getLatestQuoteBaseDate(stockQuotes), [stockQuotes]);
 
   const resetStockForm = useCallback(() => {
     setStockQuery("");

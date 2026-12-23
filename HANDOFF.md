@@ -1,3 +1,15 @@
+# 2026-12-23 투자 화면 계산·저장 분리 (동작 변화 없음)
+
+**변경:** `refactor/stage-5-3a-invest-logic` 브랜치. 새 의존성, DB, SCSS 변경 없음.
+
+- `app/invest/page.tsx`에서 순수 로직을 `src/app/_invest/`의 `calculations.ts`, `format.ts`, `storage.ts`, `types.ts`로 분리(1,730줄 → 1,280줄). 대시보드의 `src/app/_home`과 같은 배치.
+- JSX, 상태, effect, 핸들러, 검색 캐시와 요청 묶음 크기는 page에 둠. `useMemo`의 의존성 배열은 그대로.
+- `formatWon`만 결과가 같은 `utils/money.ts`의 것을 사용. `formatSignedWon`은 결과가 달라 합치지 않음.
+
+**검증:** 새 화면 테스트 83건(`app/invest/InvestPage.*.test.tsx`)이 옮기기 전 코드와 옮긴 뒤 코드에서 수정 없이 통과. 옮긴 뒤 순수 함수 단위 테스트 6건 추가. 고정 시각·데이터의 여러 종목·수정 모드·빈 상태·데모 화면 렌더 HTML과 입력값이 전후 동일(비교 파일은 남기지 않음). `npx eslint src next.config.ts e2e` 오류 0, 경고 11. `npx tsc --noEmit` 통과. vitest(`--no-experimental-webstorage`, `.claude/**` 제외) 829/829. `npm run build` 통과. 더미 Supabase 값의 `next start`에서 전체 E2E 54/54, 데모 모드 1280px·375px에서 투자 화면 요약 수치와 가로 넘침 없음을 확인. 로그인 상태의 화면은 확인하지 않았습니다.
+
+**남은 일:** 5-3의 2차(카드), 3차(검색·폼·종가 훅) 분리. 수정 폼은 소수 넷째 자리 이하 수량을 반올림해 저장함(기존 동작, 테스트로 고정).
+
 # 2026-12-23 수정 중 달력 날짜를 눌러도 입력 유지
 
 **변경:** `refactor/stage-5-2c-recurring` 브랜치(분리 작업과 별개). `useEntryForm.ts`만 수정. 새 의존성, DB, SCSS 변경 없음.
