@@ -61,10 +61,10 @@ import type { Expense } from "@/types/expense";
 import type {
   FixedExpensePayment,
   FixedExpenseRule,
-  PaymentStatus,
   SavingsAccount as StoredSavingsAccount,
   SavingsPayment,
 } from "@/types/recurring";
+import { getDateMap } from "@/utils/calendar";
 import { formatDate } from "@/utils/date";
 import { formatIntegerInput, parseFormattedNumber } from "@/utils/numberInput";
 import CategoryPieChart from "./charts/CategoryPieChart";
@@ -72,7 +72,32 @@ import DashboardScheduleCard from "./DashboardScheduleCard";
 import DashboardSummaryCards from "./DashboardSummaryCards";
 import DetailBulkActionBar from "./DetailBulkActionBar";
 import {
-  filterDetailItemsByCategories,
+  getCategoryExpenseItems,
+  getInlineCategoryOptions,
+  getInlineEntryType,
+  getSortedDetailItems,
+  toFixedExpenseItems,
+  toSavingsExpenseItems,
+  type DetailSort,
+  type DetailSortKey,
+} from "./dashboardItems";
+import {
+  buildFixedExpenseAccounts,
+  buildSavingsAccounts,
+  filterAccountsForMonth,
+} from "./recurringAccounts";
+import {
+  getEffectiveActivePayments,
+  getEffectivePausedPayments,
+  getMemoWithPauseState,
+  getRestorablePaymentIds,
+  groupPaymentsByOwner,
+  hasActivePayment,
+  isLegacyRecurringPaused,
+  mapLegacyPausedExpense,
+  type DashboardExpense,
+} from "./recurringPayments";
+import {
   getDashboardMonthlySummary,
   getDashboardScheduleSummary,
   getDetailFilterCategories,
@@ -89,11 +114,7 @@ import {
   categoryOptions,
   customCategoryValue,
   defaultCategoryOptionsByType,
-  fixedExpenseMetaPattern,
-  recurringPauseMarker,
-  recurringPausePattern,
   savingsCategory,
-  savingsMetaPattern,
   weekdayLabels,
 } from "./constants";
 import type {
@@ -114,7 +135,6 @@ import {
   formatHeaderDate,
   formatWon,
   getCalendarDays,
-  getFallbackSavingsMeta,
   getMemoWithPreservedMeta,
   getNextMonthPaymentChangeMessage,
   getOpenEndedSavingsDate,
@@ -127,131 +147,6 @@ import {
   parseFixedExpenseMemo,
   parseSavingsMemo,
 } from "./utils";
-
-const getInlineCategoryOptions = (type: InlineEntryType) => defaultCategoryOptionsByType[type];
-
-const getInlineEntryType = (expense: Expense): InlineEntryType => {
-  if (expense.entry_type) return expense.entry_type;
-  if (expense.type === "income") return "income";
-  if (isSavingsItem(expense)) return "savings";
-  if (isInvestmentItem(expense)) return "investment";
-  return "expense";
-};
-
-const getDetailTypeLabel = (expense: Expense) => {
-  const type = getInlineEntryType(expense);
-  if (type === "income") return "수입";
-  if (type === "savings") return "저축";
-  if (type === "investment") return "투자";
-  return "지출";
-};
-
-type RecurringPaymentRecord = {
-  id: string;
-  payment_date: string;
-  status: PaymentStatus;
-  created_at: string;
-};
-
-type DashboardExpense = Expense & {
-  status?: PaymentStatus;
-};
-
-type DetailSortKey = "category" | "type" | "amount" | "memo" | "date";
-type DetailSort = {
-  key: DetailSortKey;
-  direction: "asc" | "desc";
-} | null;
-
-const getLatestPayment = <T extends RecurringPaymentRecord>(payments: T[]) =>
-  [...payments].sort((left, right) => {
-    const createdDiff = right.created_at.localeCompare(left.created_at);
-    if (createdDiff !== 0) return createdDiff;
-    return right.id.localeCompare(left.id);
-  })[0];
-
-const getEffectiveActivePayments = <T extends RecurringPaymentRecord>(
-  payments: T[],
-  getOwnerId: (payment: T) => string,
-) => {
-  const grouped = new Map<string, T[]>();
-
-  payments
-    .filter((payment) => payment.status !== "cancelled")
-    .forEach((payment) => {
-      const key = `${getOwnerId(payment)}:${payment.payment_date}`;
-      const group = grouped.get(key) ?? [];
-      group.push(payment);
-      grouped.set(key, group);
-    });
-
-  return Array.from(grouped.values())
-    .map((group) => getLatestPayment(group))
-    .filter((payment): payment is T => Boolean(payment));
-};
-
-const getEffectivePausedPayments = <T extends RecurringPaymentRecord>(
-  payments: T[],
-  getOwnerId: (payment: T) => string,
-) => {
-  const grouped = new Map<string, T[]>();
-
-  payments.forEach((payment) => {
-    const key = `${getOwnerId(payment)}:${payment.payment_date}`;
-    const group = grouped.get(key) ?? [];
-    group.push(payment);
-    grouped.set(key, group);
-  });
-
-  return Array.from(grouped.values())
-    .filter((group) => !hasActivePayment(group))
-    .map((group) => getLatestPayment(group.filter((payment) => payment.status === "cancelled")))
-    .filter((payment): payment is T => Boolean(payment));
-};
-
-const getPaymentsByDate = <T extends RecurringPaymentRecord>(payments: T[]) => {
-  const grouped = new Map<string, T[]>();
-
-  payments.forEach((payment) => {
-    const group = grouped.get(payment.payment_date) ?? [];
-    group.push(payment);
-    grouped.set(payment.payment_date, group);
-  });
-
-  return Array.from(grouped.values());
-};
-
-const hasActivePayment = (payments: RecurringPaymentRecord[]) =>
-  payments.some((payment) => payment.status !== "cancelled");
-
-const getRestorablePaymentIds = (payments: RecurringPaymentRecord[]) =>
-  getPaymentsByDate(payments)
-    .filter((group) => !hasActivePayment(group))
-    .map((group) => getLatestPayment(group.filter((payment) => payment.status === "cancelled")))
-    .filter((payment): payment is RecurringPaymentRecord => Boolean(payment))
-    .map((payment) => payment.id);
-
-const isLegacyRecurringPaused = (item: Expense) =>
-  Boolean(item.memo.match(recurringPausePattern));
-
-const getMemoWithPauseState = (memo: string, isPaused: boolean) => {
-  const cleanMemo = memo.replace(recurringPausePattern, "").trim();
-  if (!isPaused) return cleanMemo;
-
-  const savingsMatch = cleanMemo.match(savingsMetaPattern)?.[0];
-  const fixedExpenseMatch = cleanMemo.match(fixedExpenseMetaPattern)?.[0];
-  const metaMatch = savingsMatch ?? fixedExpenseMatch;
-
-  if (!metaMatch) return `${cleanMemo} ${recurringPauseMarker}`.trim();
-
-  const visibleMemo = cleanMemo.replace(metaMatch, "").trim();
-  return `${visibleMemo} ${recurringPauseMarker} ${metaMatch.trim()}`.trim();
-};
-
-const mapLegacyPausedExpense = (item: Expense): DashboardExpense => ({
-  ...item,
-  status: "cancelled",
-});
 
 export default function HomeClient() {
   const today = useMemo(() => new Date(), []);
@@ -466,40 +361,16 @@ export default function HomeClient() {
       ),
     [storedSavingsPayments],
   );
-  const storedSavingsPaymentsForListByAccount = useMemo(() => {
-    const grouped = new Map<string, SavingsPayment[]>();
-
-    storedSavingsPayments.forEach((payment) => {
-      const payments = grouped.get(payment.savings_account_id) ?? [];
-      payments.push(payment);
-      grouped.set(payment.savings_account_id, payments);
-    });
-
-    grouped.forEach((payments) => {
-      payments.sort((left, right) =>
-        left.payment_date.localeCompare(right.payment_date),
-      );
-    });
-
-    return grouped;
-  }, [storedSavingsPayments]);
-  const storedSavingsPaymentsByAccount = useMemo(() => {
-    const grouped = new Map<string, SavingsPayment[]>();
-
-    activeStoredSavingsPayments.forEach((payment) => {
-      const payments = grouped.get(payment.savings_account_id) ?? [];
-      payments.push(payment);
-      grouped.set(payment.savings_account_id, payments);
-    });
-
-    grouped.forEach((payments) => {
-      payments.sort((left, right) =>
-        left.payment_date.localeCompare(right.payment_date),
-      );
-    });
-
-    return grouped;
-  }, [activeStoredSavingsPayments]);
+  const storedSavingsPaymentsForListByAccount = useMemo(
+    () =>
+      groupPaymentsByOwner(storedSavingsPayments, (payment) => payment.savings_account_id),
+    [storedSavingsPayments],
+  );
+  const storedSavingsPaymentsByAccount = useMemo(
+    () =>
+      groupPaymentsByOwner(activeStoredSavingsPayments, (payment) => payment.savings_account_id),
+    [activeStoredSavingsPayments],
+  );
   const storedFixedExpenseRuleMap = useMemo(
     () => new Map(storedFixedExpenseRules.map((rule) => [rule.id, rule])),
     [storedFixedExpenseRules],
@@ -520,118 +391,52 @@ export default function HomeClient() {
       ),
     [storedFixedExpensePayments],
   );
-  const storedFixedExpensePaymentsForListByRule = useMemo(() => {
-    const grouped = new Map<string, FixedExpensePayment[]>();
-
-    storedFixedExpensePayments.forEach((payment) => {
-      const payments = grouped.get(payment.fixed_expense_rule_id) ?? [];
-      payments.push(payment);
-      grouped.set(payment.fixed_expense_rule_id, payments);
-    });
-
-    grouped.forEach((payments) => {
-      payments.sort((left, right) =>
-        left.payment_date.localeCompare(right.payment_date),
-      );
-    });
-
-    return grouped;
-  }, [storedFixedExpensePayments]);
-  const storedFixedExpensePaymentsByRule = useMemo(() => {
-    const grouped = new Map<string, FixedExpensePayment[]>();
-
-    activeStoredFixedExpensePayments.forEach((payment) => {
-      const payments = grouped.get(payment.fixed_expense_rule_id) ?? [];
-      payments.push(payment);
-      grouped.set(payment.fixed_expense_rule_id, payments);
-    });
-
-    grouped.forEach((payments) => {
-      payments.sort((left, right) =>
-        left.payment_date.localeCompare(right.payment_date),
-      );
-    });
-
-    return grouped;
-  }, [activeStoredFixedExpensePayments]);
-  const storedSavingsExpenseItems = useMemo<DashboardExpense[]>(
+  const storedFixedExpensePaymentsForListByRule = useMemo(
     () =>
-      activeStoredSavingsPayments.map((payment) => {
-        const account = storedSavingsAccountMap.get(payment.savings_account_id);
-
-        return {
-          id: payment.id,
-          user_id: payment.user_id,
-          amount: payment.amount,
-          type: "expense",
-          entry_type: "savings",
-          category: savingsCategory,
-          memo: account?.name ?? "적금",
-          date: payment.payment_date,
-          status: getEffectiveSavingsPaymentStatus(payment, todayKey),
-          created_at: payment.created_at,
-        };
-      }),
+      groupPaymentsByOwner(
+        storedFixedExpensePayments,
+        (payment) => payment.fixed_expense_rule_id,
+      ),
+    [storedFixedExpensePayments],
+  );
+  const storedFixedExpensePaymentsByRule = useMemo(
+    () =>
+      groupPaymentsByOwner(
+        activeStoredFixedExpensePayments,
+        (payment) => payment.fixed_expense_rule_id,
+      ),
+    [activeStoredFixedExpensePayments],
+  );
+  const storedSavingsExpenseItems = useMemo(
+    () =>
+      toSavingsExpenseItems(activeStoredSavingsPayments, storedSavingsAccountMap, (payment) =>
+        getEffectiveSavingsPaymentStatus(payment, todayKey),
+      ),
     [activeStoredSavingsPayments, storedSavingsAccountMap, todayKey],
   );
-  const pausedStoredSavingsExpenseItems = useMemo<DashboardExpense[]>(
+  const pausedStoredSavingsExpenseItems = useMemo(
     () =>
-      pausedStoredSavingsPayments.map((payment) => {
-        const account = storedSavingsAccountMap.get(payment.savings_account_id);
-
-        return {
-          id: payment.id,
-          user_id: payment.user_id,
-          amount: payment.amount,
-          type: "expense",
-          entry_type: "savings",
-          category: savingsCategory,
-          memo: account?.name ?? "적금",
-          date: payment.payment_date,
-          status: payment.status,
-          created_at: payment.created_at,
-        };
-      }),
+      toSavingsExpenseItems(
+        pausedStoredSavingsPayments,
+        storedSavingsAccountMap,
+        (payment) => payment.status,
+      ),
     [pausedStoredSavingsPayments, storedSavingsAccountMap],
   );
-  const storedFixedExpenseItems = useMemo<DashboardExpense[]>(
+  const storedFixedExpenseItems = useMemo(
     () =>
-      activeStoredFixedExpensePayments.map((payment) => {
-        const rule = storedFixedExpenseRuleMap.get(payment.fixed_expense_rule_id);
-
-        return {
-          id: payment.id,
-          user_id: payment.user_id,
-          amount: payment.amount,
-          type: "expense",
-          entry_type: "expense",
-          category: rule?.category || rule?.name || "고정지출",
-          memo: rule?.name ?? "고정지출",
-          date: payment.payment_date,
-          status: payment.payment_date <= todayKey ? "paid" : "scheduled",
-          created_at: payment.created_at,
-        };
-      }),
+      toFixedExpenseItems(activeStoredFixedExpensePayments, storedFixedExpenseRuleMap, (payment) =>
+        payment.payment_date <= todayKey ? "paid" : "scheduled",
+      ),
     [activeStoredFixedExpensePayments, storedFixedExpenseRuleMap, todayKey],
   );
-  const pausedStoredFixedExpenseItems = useMemo<DashboardExpense[]>(
+  const pausedStoredFixedExpenseItems = useMemo(
     () =>
-      pausedStoredFixedExpensePayments.map((payment) => {
-        const rule = storedFixedExpenseRuleMap.get(payment.fixed_expense_rule_id);
-
-        return {
-          id: payment.id,
-          user_id: payment.user_id,
-          amount: payment.amount,
-          type: "expense",
-          entry_type: "expense",
-          category: rule?.category || rule?.name || "고정지출",
-          memo: rule?.name ?? "고정지출",
-          date: payment.payment_date,
-          status: payment.status,
-          created_at: payment.created_at,
-        };
-      }),
+      toFixedExpenseItems(
+        pausedStoredFixedExpensePayments,
+        storedFixedExpenseRuleMap,
+        (payment) => payment.status,
+      ),
     [pausedStoredFixedExpensePayments, storedFixedExpenseRuleMap],
   );
   const storedPaymentIds = useMemo(
@@ -733,28 +538,10 @@ export default function HomeClient() {
       ),
     [inlineEditListType, monthlyEditableExpenses, selectedDateKey],
   );
-  const categoryExpenseItems = useMemo(() => {
-    const categoryTotals = monthlyExpenses
-      .filter(
-        (item) => item.type === "expense" && !isSavingsItem(item) && !isInvestmentItem(item),
-      )
-      .reduce<Record<string, number>>((acc, item) => {
-        acc[item.category] = (acc[item.category] || 0) + item.amount;
-        return acc;
-      }, {});
-    const totalAmount = Object.values(categoryTotals).reduce(
-      (sum, amount) => sum + amount,
-      0,
-    );
-
-    return Object.entries(categoryTotals)
-      .map(([category, amount]) => ({
-        category,
-        amount,
-        percentage: totalAmount ? (amount / totalAmount) * 100 : 0,
-      }))
-      .sort((left, right) => right.amount - left.amount);
-  }, [monthlyExpenses]);
+  const categoryExpenseItems = useMemo(
+    () => getCategoryExpenseItems(monthlyExpenses),
+    [monthlyExpenses],
+  );
   const inlineEditItems = useMemo(
     () =>
       monthlyEditableExpenses
@@ -780,41 +567,7 @@ export default function HomeClient() {
     return detailCategoryFilter.categories.filter((category) => available.has(category));
   }, [detailCategoryFilter, detailCategoryOptions, selectedMonthStartKey]);
   const detailItems = useMemo(
-    () => {
-      const items = [
-        ...filterDetailItemsByCategories(displayMonthlyExpenses, selectedDetailCategories),
-      ];
-
-      return items.sort((left, right) => {
-        if (detailSort) {
-          const multiplier = detailSort.direction === "asc" ? 1 : -1;
-
-          if (detailSort.key === "amount") {
-            const amountDiff = (left.amount - right.amount) * multiplier;
-            if (amountDiff !== 0) return amountDiff;
-          } else {
-            const leftValue =
-              detailSort.key === "type"
-                ? getDetailTypeLabel(left)
-                : detailSort.key === "memo"
-                  ? getVisibleMemo(left.memo)
-                  : left[detailSort.key];
-            const rightValue =
-              detailSort.key === "type"
-                ? getDetailTypeLabel(right)
-                : detailSort.key === "memo"
-                  ? getVisibleMemo(right.memo)
-                  : right[detailSort.key];
-            const valueDiff = leftValue.localeCompare(rightValue, "ko") * multiplier;
-            if (valueDiff !== 0) return valueDiff;
-          }
-        }
-
-        const dateDiff = new Date(right.date).getTime() - new Date(left.date).getTime();
-        if (dateDiff !== 0) return dateDiff;
-        return right.created_at.localeCompare(left.created_at);
-      });
-    },
+    () => getSortedDetailItems(displayMonthlyExpenses, selectedDetailCategories, detailSort),
     [detailSort, displayMonthlyExpenses, selectedDetailCategories],
   );
   const detailFilterSummary = useMemo(() => getDetailFilterSummary(detailItems), [detailItems]);
@@ -867,10 +620,7 @@ export default function HomeClient() {
 
   const selectedInlineExpense =
     inlineEditItems.find((item) => item.id === inlineEditingId) ?? null;
-  const dayMap = displayMonthlyExpenses.reduce<Record<string, number>>((acc, item) => {
-    acc[item.date] = (acc[item.date] || 0) + 1;
-    return acc;
-  }, {});
+  const dayMap = getDateMap(displayMonthlyExpenses);
   const calendarDays = getCalendarDays(selectedDate);
   const activeCategoryOptions = getInlineCategoryOptions(inlineType);
   const recentCustomCategories = useMemo(
@@ -879,237 +629,78 @@ export default function HomeClient() {
   );
   const activeInlineTabType =
     inlineFormMode === "edit" ? inlineEditListType : inlineType;
-  const savingsAccounts = useMemo<SavingsAccount[]>(() => {
-    const todayKey = formatDate(today);
-    const selectedMonthStartKey = formatDate(new Date(currentYear, currentMonth, 1));
-    const grouped = expenses.reduce<Record<string, SavingsAccount>>((acc, item) => {
-      const parsedMeta = parseSavingsMemo(item.memo);
-      if (
-        item.type !== "expense" ||
-        (!parsedMeta && !item.category.includes("적금"))
-      ) {
-        return acc;
-      }
-      const meta = parsedMeta ?? getFallbackSavingsMeta(item);
-
-      if (!acc[meta.id]) {
-        acc[meta.id] = {
-          ...meta,
-          source: "legacy",
-          items: [],
-          currentAmount: meta.initialAmount,
-          monthlyPayment: item.amount,
-          nextPaymentDate: item.date,
-        };
-      }
-      acc[meta.id].items.push(item);
-      acc[meta.id].monthlyPayment = item.amount;
-      if (item.date > acc[meta.id].maturityDate) {
-        acc[meta.id].maturityDate = item.date;
-      }
-      return acc;
-    }, {});
-
-    const legacyAccountItems = Object.values(grouped)
-      .map((account) => {
-        const sortedItems = [...account.items].sort((left, right) =>
-          left.date.localeCompare(right.date),
-        );
-        const paidAmount = sortedItems
-          .filter((item) => item.date <= todayKey && !isLegacyRecurringPaused(item))
-          .reduce((sum, item) => sum + item.amount, 0);
-        const nextPayment =
-          sortedItems.find((item) => item.date >= todayKey) ?? sortedItems.at(-1);
-        const selectedMonthPayment =
-          sortedItems.find((item) => item.date >= selectedMonthStartKey) ?? sortedItems.at(-1);
-        return {
-          ...account,
-          items: sortedItems,
-          currentAmount: account.initialAmount + paidAmount,
-          monthlyPayment: selectedMonthPayment?.amount ?? account.monthlyPayment,
-          nextPaymentDate: nextPayment?.date ?? account.maturityDate,
-        };
-      });
-
-    const storedAccountItems = storedSavingsAccounts.map<SavingsAccount>((account) => {
-      const activePayments = storedSavingsPaymentsByAccount.get(account.id) ?? [];
-      const items: Expense[] = activePayments.map((payment) => ({
-        id: payment.id,
-        user_id: payment.user_id,
-        amount: payment.amount,
-        type: "expense",
-        entry_type: "savings",
-        category: savingsCategory,
-        memo: account.name,
-        date: payment.payment_date,
-        created_at: payment.created_at,
-      }));
-      const paidAmount = activePayments
-        .filter((payment) => payment.payment_date <= todayKey)
-        .reduce((sum, payment) => sum + payment.amount, 0);
-      const nextPayment =
-        activePayments.find((payment) => payment.payment_date >= todayKey) ??
-        activePayments.at(-1);
-      const selectedMonthPayment =
-        activePayments.find((payment) => payment.payment_date >= selectedMonthStartKey) ??
-        activePayments.at(-1);
-      const maturityDate =
-        account.maturity_date ?? activePayments.at(-1)?.payment_date ?? account.start_date;
-
-      return {
-        id: account.id,
-        name: account.name,
-        paymentDay: account.payment_day,
-        maturityDate,
-        initialAmount: account.initial_amount,
-        hasNoMaturity: account.has_no_maturity,
-        source: "new",
-        status: account.status,
-        items,
-        currentAmount: account.initial_amount + paidAmount,
-        monthlyPayment: selectedMonthPayment?.amount ?? account.monthly_amount,
-        nextPaymentDate: nextPayment?.payment_date ?? maturityDate,
-      };
-    });
-
-    return [...legacyAccountItems, ...storedAccountItems].sort((left, right) =>
-      left.maturityDate.localeCompare(right.maturityDate),
-    );
-  }, [
-    currentMonth,
-    currentYear,
-    expenses,
-    storedSavingsAccounts,
-    storedSavingsPaymentsByAccount,
-    today,
-  ]);
+  const savingsAccounts = useMemo(
+    () =>
+      buildSavingsAccounts({
+        expenses,
+        storedSavingsAccounts,
+        storedSavingsPaymentsByAccount,
+        today,
+        currentYear,
+        currentMonth,
+      }),
+    [
+      currentMonth,
+      currentYear,
+      expenses,
+      storedSavingsAccounts,
+      storedSavingsPaymentsByAccount,
+      today,
+    ],
+  );
   const selectedSavingsAccount =
     savingsAccounts.find((account) => account.id === savingsEditingId) ?? null;
-  const visibleSavingsAccounts = useMemo(() => {
-    return savingsAccounts.filter((account) =>
-      account.source === "new"
-        ? (storedSavingsPaymentsForListByAccount.get(account.id) ?? []).some(
-            (payment) =>
-              payment.payment_date >= selectedMonthStartKey &&
-              payment.payment_date <= selectedMonthEndKey,
-          )
-        : account.items.some(
-            (item) => item.date >= selectedMonthStartKey && item.date <= selectedMonthEndKey,
-          ),
-    );
-  }, [
-    savingsAccounts,
-    selectedMonthEndKey,
-    selectedMonthStartKey,
-    storedSavingsPaymentsForListByAccount,
-  ]);
-  const fixedExpenseAccounts = useMemo<FixedExpenseAccount[]>(() => {
-    const todayKey = formatDate(today);
-    const selectedMonthStartKey = formatDate(new Date(currentYear, currentMonth, 1));
-    const grouped = expenses.reduce<Record<string, FixedExpenseAccount>>((acc, item) => {
-      const meta = parseFixedExpenseMemo(item.memo);
-      if (!meta) return acc;
-
-      if (!acc[meta.id]) {
-        acc[meta.id] = {
-          ...meta,
-          source: "legacy",
-          items: [],
-          monthlyAmount: item.amount,
-          nextPaymentDate: item.date,
-        };
-      }
-      acc[meta.id].items.push(item);
-      if (item.date > acc[meta.id].endDate) {
-        acc[meta.id].endDate = item.date;
-      }
-      return acc;
-    }, {});
-
-    const legacyRuleItems = Object.values(grouped)
-      .map((account) => {
-        const sortedItems = [...account.items].sort((left, right) =>
-          left.date.localeCompare(right.date),
-        );
-        const nextPayment =
-          sortedItems.find((item) => item.date >= todayKey) ?? sortedItems.at(-1);
-        const selectedMonthPayment =
-          sortedItems.find((item) => item.date >= selectedMonthStartKey) ?? sortedItems.at(-1);
-        return {
-          ...account,
-          items: sortedItems,
-          monthlyAmount: selectedMonthPayment?.amount ?? account.monthlyAmount,
-          nextPaymentDate: nextPayment?.date ?? account.endDate,
-        };
-      });
-
-    const storedRuleItems = storedFixedExpenseRules.map<FixedExpenseAccount>((rule) => {
-      const activePayments = storedFixedExpensePaymentsByRule.get(rule.id) ?? [];
-      const items: Expense[] = activePayments.map((payment) => ({
-        id: payment.id,
-        user_id: payment.user_id,
-        amount: payment.amount,
-        type: "expense",
-        entry_type: "expense",
-        category: rule.category || rule.name,
-        memo: rule.name,
-        date: payment.payment_date,
-        created_at: payment.created_at,
-      }));
-      const nextPayment =
-        activePayments.find((payment) => payment.payment_date >= todayKey) ??
-        activePayments.at(-1);
-      const selectedMonthPayment =
-        activePayments.find((payment) => payment.payment_date >= selectedMonthStartKey) ??
-        activePayments.at(-1);
-      const endDate =
-        rule.end_date ?? activePayments.at(-1)?.payment_date ?? rule.start_date;
-
-      return {
-        id: rule.id,
-        name: rule.name,
-        paymentDay: rule.payment_day,
-        endDate,
-        hasNoEndDate: rule.has_no_end_date,
-        source: "new",
-        items,
-        monthlyAmount: selectedMonthPayment?.amount ?? rule.amount,
-        nextPaymentDate: nextPayment?.payment_date ?? endDate,
-      };
-    });
-
-    return [...legacyRuleItems, ...storedRuleItems].sort(
-      (left, right) =>
-        left.paymentDay - right.paymentDay || left.name.localeCompare(right.name, "ko"),
-    );
-  }, [
-    currentMonth,
-    currentYear,
-    expenses,
-    storedFixedExpensePaymentsByRule,
-    storedFixedExpenseRules,
-    today,
-  ]);
+  const visibleSavingsAccounts = useMemo(
+    () =>
+      filterAccountsForMonth(
+        savingsAccounts,
+        storedSavingsPaymentsForListByAccount,
+        selectedMonthStartKey,
+        selectedMonthEndKey,
+      ),
+    [
+      savingsAccounts,
+      selectedMonthEndKey,
+      selectedMonthStartKey,
+      storedSavingsPaymentsForListByAccount,
+    ],
+  );
+  const fixedExpenseAccounts = useMemo(
+    () =>
+      buildFixedExpenseAccounts({
+        expenses,
+        storedFixedExpenseRules,
+        storedFixedExpensePaymentsByRule,
+        today,
+        currentYear,
+        currentMonth,
+      }),
+    [
+      currentMonth,
+      currentYear,
+      expenses,
+      storedFixedExpensePaymentsByRule,
+      storedFixedExpenseRules,
+      today,
+    ],
+  );
   const selectedFixedExpenseAccount =
     fixedExpenseAccounts.find((account) => account.id === fixedExpenseEditingId) ?? null;
-  const visibleFixedExpenseAccounts = useMemo(() => {
-    return fixedExpenseAccounts.filter((account) =>
-      account.source === "new"
-        ? (storedFixedExpensePaymentsForListByRule.get(account.id) ?? []).some(
-            (payment) =>
-              payment.payment_date >= selectedMonthStartKey &&
-              payment.payment_date <= selectedMonthEndKey,
-          )
-        : account.items.some(
-            (item) => item.date >= selectedMonthStartKey && item.date <= selectedMonthEndKey,
-          ),
-    );
-  }, [
-    fixedExpenseAccounts,
-    selectedMonthEndKey,
-    selectedMonthStartKey,
-    storedFixedExpensePaymentsForListByRule,
-  ]);
+  const visibleFixedExpenseAccounts = useMemo(
+    () =>
+      filterAccountsForMonth(
+        fixedExpenseAccounts,
+        storedFixedExpensePaymentsForListByRule,
+        selectedMonthStartKey,
+        selectedMonthEndKey,
+      ),
+    [
+      fixedExpenseAccounts,
+      selectedMonthEndKey,
+      selectedMonthStartKey,
+      storedFixedExpensePaymentsForListByRule,
+    ],
+  );
 
   const resetInlineCreateForm = useCallback((date = selectedDateKey) => {
     setInlineAmount("");
