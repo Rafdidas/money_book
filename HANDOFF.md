@@ -1,3 +1,11 @@
+# 2026-12-23 FSC 종가 API V3 주소 전환
+
+**변경:** 금융위원회 API의 옛 주소 폐기(HTTP 400, returnReasonCode 12)에 대응해 주식·ETF 기본 주소와 기능 이름을 `_V3`로 교체(`src/lib/fsc/config.ts`, `stock.ts`). `FSC_STOCK_BASE_URL`, `FSC_SECURITIES_PRODUCT_BASE_URL` 재정의를 없애고 코드 상수로 고정하고 `.env.example`에서 제거. 서비스 키 변수는 유지. V3 경로·옛 환경 변수 무시·ETF 대체 조회 테스트 추가. 커밋·푸시·배포 안 함.
+
+**검증:** 새 테스트가 수정 전 실패하는 것을 확인. `npx eslint src next.config.ts` 오류 0, 경고 11. `npx tsc --noEmit` 통과. vitest(`--no-experimental-webstorage`, `.claude/**` 제외) 400/400. `npm run build` 통과. 새 주소의 실제 키 확인은 조율 담당이 별도로 했고, 삼성전자(005930)와 ETF 360750의 2026-12-22 종가가 조회됐습니다.
+
+**남은 일:** Vercel에 남은 `FSC_STOCK_BASE_URL`, `FSC_SECURITIES_PRODUCT_BASE_URL` 환경 변수 정리, 미리보기에서 종가 조회 확인.
+
 # 2026-12-23 보안 개선 2단계: API 요청 검사, 오류 문구, 세션 만료, 가입 메일 인증
 
 **변경:** `security/stage-1-baseline`에서 이어서 작업(커밋·푸시·배포 안 함). DB 마이그레이션, CSP 강제, 컴포넌트 분리, 새 의존성 없음.

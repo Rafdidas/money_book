@@ -28,6 +28,29 @@ describe("getFscDomesticStockQuote", () => {
     expect(fetchMock.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
   });
 
+  it("주식 결과가 비면 ETF로 넘어가며 두 요청 모두 V3 경로를 쓴다", async () => {
+    // 배포 환경에 옛 주소가 남아 있어도 무시해야 한다.
+    vi.stubEnv("FSC_STOCK_BASE_URL", "https://apis.data.go.kr/1160100/service/GetStockSecuritiesInfoService");
+    vi.stubEnv(
+      "FSC_SECURITIES_PRODUCT_BASE_URL",
+      "https://apis.data.go.kr/1160100/service/GetSecuritiesProductInfoService",
+    );
+    fetchMock
+      .mockResolvedValueOnce(ok(""))
+      .mockResolvedValueOnce(ok({ item: { srtnCd: "360750", basDt: "20260101", clpr: "2,000" } }));
+
+    await expect(getFscDomesticStockQuote("360750")).resolves.toMatchObject({ currentPrice: 2000 });
+    expect(
+      fetchMock.mock.calls.map(([url]) => {
+        const { origin, pathname } = new URL(url);
+        return `${origin}${pathname}`;
+      }),
+    ).toEqual([
+      "https://apis.data.go.kr/1160100/GetStockSecuritiesInfoService_V3/getStockPriceInfo_V3",
+      "https://apis.data.go.kr/1160100/GetSecuritiesProductInfoService_V3/getETFPriceInfo_V3",
+    ]);
+  });
+
   it("조회했지만 결과가 없으면 NOT_FOUND", async () => {
     fetchMock.mockImplementation(async () => ok(""));
 

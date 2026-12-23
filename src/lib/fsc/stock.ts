@@ -118,7 +118,7 @@ export const getFscDomesticStockQuote = async (symbol: string): Promise<StockQuo
   const stockConfig = getFscConfig();
   const range = getRecentBasDtRange();
   const stockItems = await fetchFscPriceItems(
-    "getStockPriceInfo",
+    "getStockPriceInfo_V3",
     normalizedSymbol,
     stockConfig,
     range,
@@ -128,7 +128,7 @@ export const getFscDomesticStockQuote = async (symbol: string): Promise<StockQuo
   if (!quote) {
     const productConfig = getFscSecuritiesProductConfig();
     const etfItems = await fetchFscPriceItems(
-      "getETFPriceInfo",
+      "getETFPriceInfo_V3",
       normalizedSymbol,
       productConfig,
       range,
