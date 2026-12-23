@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import AppIcon from "@/components/common/AppIcon";
 import SideMenu from "@/components/common/SideMenu";
 import { useAppAlert } from "@/components/app-alert/AppAlertProvider";
@@ -58,36 +58,17 @@ export default function InquiriesPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const isAdmin = role === "ADMIN";
 
-  const loadInquiries = useCallback(async () => {
+  // 인증이나 데모 상태가 바뀌면 그 렌더부터 로딩 상태로 되돌린다.
+  const loadContextKey = `${isAuthResolved}:${isDemoMode}`;
+  const [previousLoadContextKey, setPreviousLoadContextKey] = useState(loadContextKey);
+  if (previousLoadContextKey !== loadContextKey) {
+    setPreviousLoadContextKey(loadContextKey);
+    setIsLoading(true);
     if (isDemoMode) {
-      setIsLoading(false);
       setHasMore(false);
       setNextCursor(null);
-      return;
     }
-
-    setIsLoading(true);
-
-    try {
-      const [nextRole, nextInquiries] = await Promise.all([
-        getCurrentProfileRole(),
-        getInquiries(),
-      ]);
-      setRole(nextRole);
-      setInquiries(nextInquiries.items);
-      setHasMore(nextInquiries.hasMore);
-      setNextCursor(nextInquiries.nextCursor);
-      setSelectedInquiryId((current) =>
-        nextInquiries.items.some((item) => item.id === current)
-          ? current
-          : nextInquiries.items[0]?.id || "",
-      );
-    } catch (error) {
-      alert(error instanceof Error ? error.message : "문의 목록을 불러오지 못했습니다.");
-    } finally {
-      setIsLoading(false);
-    }
-  }, [alert, isDemoMode]);
+  }
 
   const loadMoreInquiries = async () => {
     if (isLoadingMore || !hasMore || !nextCursor) return;
@@ -109,9 +90,32 @@ export default function InquiriesPage() {
   };
 
   useEffect(() => {
-    if (!isAuthResolved) return;
-    loadInquiries();
-  }, [isAuthResolved, loadInquiries]);
+    if (!isAuthResolved || isDemoMode) return;
+
+    const loadInquiries = async () => {
+      try {
+        const [nextRole, nextInquiries] = await Promise.all([
+          getCurrentProfileRole(),
+          getInquiries(),
+        ]);
+        setRole(nextRole);
+        setInquiries(nextInquiries.items);
+        setHasMore(nextInquiries.hasMore);
+        setNextCursor(nextInquiries.nextCursor);
+        setSelectedInquiryId((current) =>
+          nextInquiries.items.some((item) => item.id === current)
+            ? current
+            : nextInquiries.items[0]?.id || "",
+        );
+      } catch (error) {
+        alert(error instanceof Error ? error.message : "문의 목록을 불러오지 못했습니다.");
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    void loadInquiries();
+  }, [alert, isAuthResolved, isDemoMode]);
 
   const filteredInquiries = useMemo(
     () =>
@@ -126,11 +130,16 @@ export default function InquiriesPage() {
   );
   const pendingCount = inquiries.filter((inquiry) => inquiry.status === "PENDING").length;
 
-  useEffect(() => {
-    if (!selectedInquiry || !isAdmin) return;
-    setAnswerTitle(selectedInquiry.answer_title || "");
-    setAnswerContent(selectedInquiry.answer_content || "");
-  }, [isAdmin, selectedInquiry]);
+  // 선택한 문의 객체가 바뀔 때만 답변 입력을 다시 채워, 다른 갱신에는 입력을 남긴다.
+  const answerSource = isAdmin ? selectedInquiry : null;
+  const [previousAnswerSource, setPreviousAnswerSource] = useState<Inquiry | null>(null);
+  if (previousAnswerSource !== answerSource) {
+    setPreviousAnswerSource(answerSource);
+    if (answerSource) {
+      setAnswerTitle(answerSource.answer_title || "");
+      setAnswerContent(answerSource.answer_content || "");
+    }
+  }
 
   useEffect(() => {
     if (
@@ -288,7 +297,7 @@ export default function InquiriesPage() {
                     />
                     <span className="caption--md color-gray">{content.length}/5,000</span>
                   </label>
-                  <Button variant="primary" size="md" disabled={isSubmitting}>
+                  <Button type="submit" variant="primary" size="md" disabled={isSubmitting}>
                     {isSubmitting ? "등록 중" : "문의 등록"}
                   </Button>
                 </form>
@@ -406,7 +415,7 @@ export default function InquiriesPage() {
                           required
                         />
                       </label>
-                      <Button variant="primary" size="md" disabled={isSubmitting}>
+                      <Button type="submit" variant="primary" size="md" disabled={isSubmitting}>
                         {isSubmitting ? "저장 중" : "답변 저장"}
                       </Button>
                     </form>

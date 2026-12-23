@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import CategoryDoughnutChart from "@/components/chart/CategoryDoughnutChart";
 import MonthlyFlowChart from "@/components/chart/MonthlyFlowChart";
 import AppIcon from "@/components/common/AppIcon";
+import LoadErrorCard from "@/components/common/LoadErrorCard";
 import SideMenu from "@/components/common/SideMenu";
 import Loading from "@/components/loading/Loading";
 import { Badge } from "@/components/ui/Badge";
@@ -50,35 +51,55 @@ export default function AnalysisPage() {
   const [selectedYear, setSelectedYear] = useState(today.getFullYear());
   const [selectedMonth, setSelectedMonth] = useState(today.getMonth());
   const [analysisEntries, setAnalysisEntries] = useState<MoneyBookEntry[]>([]);
-  const [isAnalysisLoading, setIsAnalysisLoading] = useState(true);
+  const [isFetchPending, setIsFetchPending] = useState(true);
+  const [hasLoadError, setHasLoadError] = useState(false);
+  const [reloadCount, setReloadCount] = useState(0);
+
+  // 조회 조건이 바뀌면 그 렌더부터 로딩이다. 해만 바꾼 때는 실패 안내를 새 응답까지 남긴다.
+  const [loadContext, setLoadContext] = useState({ isAuthResolved, isDemoMode, selectedYear });
+  if (
+    loadContext.isAuthResolved !== isAuthResolved ||
+    loadContext.isDemoMode !== isDemoMode ||
+    loadContext.selectedYear !== selectedYear
+  ) {
+    setLoadContext({ isAuthResolved, isDemoMode, selectedYear });
+    setIsFetchPending(true);
+    if (
+      loadContext.isAuthResolved !== isAuthResolved ||
+      loadContext.isDemoMode !== isDemoMode
+    ) {
+      setHasLoadError(false);
+    }
+  }
+  const isAnalysisLoading = !isAuthResolved || (!isDemoMode && isFetchPending);
+  const showLoadError = !isDemoMode && hasLoadError;
+
+  const retryLoad = () => {
+    if (isFetchPending) return;
+    setIsFetchPending(true);
+    setReloadCount((count) => count + 1);
+  };
 
   useEffect(() => {
-    if (!isAuthResolved) {
-      setIsAnalysisLoading(true);
-      return;
-    }
-
-    if (isDemoMode) {
-      setIsAnalysisLoading(false);
-      return;
-    }
+    if (!isAuthResolved || isDemoMode) return;
 
     let isCancelled = false;
 
     const fetchYearlyExpenses = async () => {
-      setIsAnalysisLoading(true);
       try {
         const data = await getMoneyBookEntriesByYear(selectedYear);
         if (!isCancelled) {
           setAnalysisEntries(data || []);
+          setHasLoadError(false);
         }
       } catch {
         if (!isCancelled) {
           setAnalysisEntries([]);
+          setHasLoadError(true);
         }
       } finally {
         if (!isCancelled) {
-          setIsAnalysisLoading(false);
+          setIsFetchPending(false);
         }
       }
     };
@@ -88,7 +109,7 @@ export default function AnalysisPage() {
     return () => {
       isCancelled = true;
     };
-  }, [isAuthResolved, isDemoMode, selectedYear]);
+  }, [isAuthResolved, isDemoMode, reloadCount, selectedYear]);
 
   const yearlyEntries = useMemo(
     () =>
@@ -334,6 +355,15 @@ export default function AnalysisPage() {
           </div>
         </section>
 
+        {showLoadError ? (
+          <div className="analysis-content">
+            <LoadErrorCard
+              title="분석 기록을 불러오지 못했어요"
+              isRetrying={isFetchPending}
+              onRetry={retryLoad}
+            />
+          </div>
+        ) : (
         <section className="analysis-content column-group column-group--gap-16">
           <Card as="section" className="analysis-yearly-summary column-group column-group--gap-16">
             <div className="main-overview--section-header row-group row-group--center row-group--between">
@@ -704,8 +734,9 @@ export default function AnalysisPage() {
             </div>
           </Card>
         </section>
+        )}
       </main>
-      {!isAuthResolved || isAnalysisLoading ? (
+      {isAnalysisLoading ? (
         <Loading message="월별 분석을 불러오는 중입니다" variant="overlay" />
       ) : null}
     </div>

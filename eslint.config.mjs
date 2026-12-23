@@ -11,20 +11,13 @@ const eslintConfig = defineConfig([
     files: [
       "src/app/_home/HomeClient.tsx",
       // HomeClient.tsx에서 effect를 그대로 옮긴 훅입니다.
-      "src/app/_home/useDetailSelection.ts",
-      // HomeClient.tsx에서 effect를 그대로 옮긴 훅입니다.
       "src/app/_home/useEntryForm.ts",
       // HomeClient.tsx에서 effect를 그대로 옮긴 훅입니다.
       "src/app/_home/useFixedExpenseForm.ts",
       // HomeClient.tsx에서 effect를 그대로 옮긴 훅입니다.
       "src/app/_home/useSavingsForm.ts",
-      "src/app/app/analysis/page.tsx",
-      "src/app/app/inquiries/page.tsx",
       // app/invest/page.tsx에서 effect를 그대로 옮긴 훅입니다.
       "src/app/_invest/useStockQuotes.ts",
-      // app/invest/page.tsx에서 effect를 그대로 옮긴 훅입니다.
-      "src/app/_invest/useStockSearch.ts",
-      "src/lib/hooks/useCustomCategories.ts",
     ],
     rules: { "react-hooks/set-state-in-effect": "warn" },
   },

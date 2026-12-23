@@ -363,6 +363,18 @@ describe("HomeClient 상세 내역 선택", () => {
     expect(box.checked).toBe(false);
   });
 
+  it("목록에서 사라진 선택은 그 내역이 다시 보여도 되살아나지 않는다", async () => {
+    const view = await setup();
+    click(rowBox(view, /^식비 /));
+
+    await moveMonth(view, "다음 달");
+    expect(bulkBar(view)).not.toBeInTheDocument();
+    await moveMonth(view, "이전 달");
+
+    expect(rowBox(view, /^식비 /).checked).toBe(false);
+    expect(bulkBar(view)).not.toBeInTheDocument();
+  });
+
   it("고를 수 있는 내역이 없으면 전체 선택 상자가 비활성화된다", async () => {
     const view = await setup([recurring]);
 

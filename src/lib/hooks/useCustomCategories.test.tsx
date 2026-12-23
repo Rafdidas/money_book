@@ -148,4 +148,49 @@ describe("useCustomCategories", () => {
     });
     expect(result.current.categories).toEqual([category({ isFavorite: true, lastUsedAt: "2026-08-26T00:00:00.000Z" })]);
   });
+
+  it("shows loading again when enabled, and keeps the values when disabled", async () => {
+    api.getCustomCategories.mockResolvedValue([category()]);
+    const { result, rerender } = renderHook((enabled: boolean) => useCustomCategories({
+      enabled,
+      isDemoMode: false,
+      defaultOptionsByType,
+    }), { initialProps: false });
+    expect(result.current.isLoading).toBe(false);
+
+    rerender(true);
+    expect(result.current.isLoading).toBe(true);
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.categories).toEqual([category()]);
+
+    rerender(false);
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.categories).toEqual([category()]);
+  });
+
+  it("clears the load error while reload() is pending", async () => {
+    api.getCustomCategories.mockRejectedValueOnce(new Error("lost"));
+    const { result } = renderCategories();
+    await waitFor(() => expect(result.current.loadError).not.toBe(""));
+
+    let resolve: (value: CustomCategory[]) => void = () => undefined;
+    api.getCustomCategories.mockImplementationOnce(() => new Promise<CustomCategory[]>((yes) => { resolve = yes; }));
+    let pending!: Promise<void>;
+    act(() => { pending = result.current.reload(); });
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.loadError).toBe("");
+
+    await act(async () => { resolve([category()]); await pending; });
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.categories).toEqual([category()]);
+  });
+
+  it("loads demo categories without the API", async () => {
+    demo.readDemoCustomCategories.mockReturnValue([category()]);
+    const { result } = renderCategories({ isDemoMode: true });
+
+    await waitFor(() => expect(result.current.categories).toEqual([category()]));
+    expect(result.current.isLoading).toBe(false);
+    expect(api.getCustomCategories).not.toHaveBeenCalled();
+  });
 });

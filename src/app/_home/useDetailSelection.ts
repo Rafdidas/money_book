@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { useAppAlert } from "@/components/app-alert/AppAlertProvider";
 import { deleteExpenses } from "@/lib/api/expense";
 import { writeDemoExpenses } from "@/lib/demo";
@@ -78,12 +78,11 @@ export function useDetailSelection({
     !allSelectableDetailsSelected &&
     [...selectableDetailIds].some((id) => selectedDetailIds.has(id));
 
-  useEffect(() => {
-    setSelectedDetailIds((current) => {
-      const next = pruneSelectedDetailIds(current, selectableDetailIds);
-      return next.size === current.size ? current : next;
-    });
-  }, [selectableDetailIds]);
+  // 가리기만 하면 다시 보일 때 선택이 되살아나므로, 고를 수 없게 된 id는 상태에서 지운다.
+  const prunedDetailIds = pruneSelectedDetailIds(selectedDetailIds, selectableDetailIds);
+  if (prunedDetailIds.size !== selectedDetailIds.size) {
+    setSelectedDetailIds(prunedDetailIds);
+  }
 
   const handleDetailCategoryFilterChange = (categories: string[]) => {
     setDetailCategoryFilter({ monthKey: selectedMonthStartKey, categories });
