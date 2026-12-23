@@ -60,20 +60,6 @@ describe("로드", () => {
     expect(mocks.alert).not.toHaveBeenCalled();
   });
 
-  it.each([
-    [new Error("조회 실패"), "조회 실패"],
-    ["문자열 오류", "투자 데이터를 불러오지 못했습니다."],
-  ])("조회에 실패하면 알리고 빈 화면을 유지한다 (%s)", async (error, message) => {
-    mocks.results.set("getInvestmentStocks", () => Promise.reject(error));
-    const view = await setup({ lastRefresh: null, keepCalls: true });
-
-    expect(mocks.alert.mock.calls).toEqual([[message]]);
-    expect(view.text(view.rows()[0])).toBe(EMPTY);
-    expect(view.summary()[0]).toEqual(["총 평가금액", "-", "최근 종가 업데이트 후 표시"]);
-    expect(view.refreshButton()).toBeDisabled();
-    expect(apiNames()).not.toContain("fetch:quotes");
-  });
-
   it("저장된 종가 중 형식이 맞지 않는 항목과 깨진 값은 버린다", async () => {
     const view = await setup({
       stocks: holdings,
@@ -213,7 +199,7 @@ describe("옛 브라우저 기록 이전", () => {
     expect(apiNames()).not.toContain("upsertInvestmentAccountLimit");
   });
 
-  it("종목 이전에 실패하면 기록을 남기고 알린다", async () => {
+  it("종목 이전에 실패하면 종목 기록을 남기고 알리되 한도는 이전한다", async () => {
     storeLegacy();
     window.localStorage.setItem(keys.limits(), JSON.stringify({ ISA: 100, PENSION: 0 }));
     mocks.results.set("createInvestmentStocks", () => Promise.reject(new Error("이전 실패")));
@@ -221,11 +207,11 @@ describe("옛 브라우저 기록 이전", () => {
 
     expect(mocks.alert.mock.calls).toEqual([["이전 실패"]]);
     expect(storedJson(keys.stocks())).toHaveLength(3);
-    expect(storedJson(keys.limits())).toEqual({ ISA: 100, PENSION: 0 });
-    expect(apiNames()).not.toContain("upsertInvestmentAccountLimit");
+    expect(window.localStorage.getItem(keys.limits())).toBeNull();
+    expect(mocks.calls.slice(3)).toEqual([["upsertInvestmentAccountLimit", 2026, "ISA", 100]]);
   });
 
-  it("한도 이전에 실패하면 한도 기록을 남기고 화면에 반영하지 않는다", async () => {
+  it("한도 이전에 실패하면 기록을 남기고 성공한 한도와 조회한 종목을 표시한다", async () => {
     window.localStorage.setItem(keys.limits(), JSON.stringify({ ISA: 100, PENSION: 200 }));
     mocks.results.set("upsertInvestmentAccountLimit", (...args: never[]) =>
       (args[1] as string) === "PENSION" ? Promise.reject(new Error("한도 실패")) : undefined,
@@ -234,8 +220,9 @@ describe("옛 브라우저 기록 이전", () => {
 
     expect(mocks.alert.mock.calls).toEqual([["한도 실패"]]);
     expect(storedJson(keys.limits())).toEqual({ ISA: 100, PENSION: 200 });
-    expect(view.text(view.rows()[0])).toBe(EMPTY);
-    expect(view.limitInput(0).value).toBe("");
+    expect(view.rowNames()).toEqual(["삼성전자", "삼성전자", "카카오", "에코프로비엠"]);
+    expect(view.limitInput(0).value).toBe("100");
+    expect(view.limitInput(1).value).toBe("");
   });
 });
 

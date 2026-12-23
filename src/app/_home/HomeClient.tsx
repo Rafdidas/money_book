@@ -13,6 +13,7 @@ import CategoryManager from "@/components/CategoryManager";
 import AppIcon from "@/components/common/AppIcon";
 import SideMenu from "@/components/common/SideMenu";
 import Loading from "@/components/loading/Loading";
+import LoadErrorCard from "@/components/common/LoadErrorCard";
 import { Button } from "@/components/ui/Button";
 import { useAppData } from "@/app/providers";
 import { useCustomCategories } from "@/lib/hooks/useCustomCategories";
@@ -43,7 +44,6 @@ import { formatDate } from "@/utils/date";
 import CategoryRateCard from "./CategoryRateCard";
 import DashboardCalendarCard from "./DashboardCalendarCard";
 import DashboardDetailSection from "./DashboardDetailSection";
-import DashboardLoadError from "./DashboardLoadError";
 import DashboardScheduleCard from "./DashboardScheduleCard";
 import DashboardSummaryCards from "./DashboardSummaryCards";
 import EntryFormCard from "./EntryFormCard";
@@ -628,7 +628,11 @@ export default function HomeClient() {
           </Button>
         </section>
         {hasLoadError ? (
-          <DashboardLoadError isRetrying={isDashboardLoading} onRetry={retryDashboardLoad} />
+          <LoadErrorCard
+            title="대시보드를 불러오지 못했어요"
+            isRetrying={isDashboardLoading}
+            onRetry={retryDashboardLoad}
+          />
         ) : (
         <section className="column-group column-group--gap-16">
           <DashboardSummaryCards

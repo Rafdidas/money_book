@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
   type Dispatch,
   type SetStateAction,
@@ -22,6 +23,7 @@ type UseStockQuotesOptions = {
   isAuthResolved: boolean;
   isDemoMode: boolean;
   storageOwnerKey: string;
+  loadedInvestments: { ownerKey: string } | null;
   stockSymbols: string[];
   stockQuotes: Record<string, StockQuote>;
   setStockQuotes: Dispatch<SetStateAction<Record<string, StockQuote>>>;
@@ -33,15 +35,21 @@ export function useStockQuotes({
   isAuthResolved,
   isDemoMode,
   storageOwnerKey,
+  loadedInvestments,
   stockSymbols,
   stockQuotes,
   setStockQuotes,
   setStockQuoteMessage,
 }: UseStockQuotesOptions) {
+  const autoCheckedLoadRef = useRef<object | null>(null);
   const { alert } = useAppAlert();
   const [isStockRefreshing, setIsStockRefreshing] = useState(false);
 
-  const refreshStockQuotes = useCallback(async (symbols = stockSymbols) => {
+  // holdingSymbols는 요청 시점의 보유 종목이다. 저장 직후에는 호출하는 쪽이 새 목록을 넘긴다.
+  const refreshStockQuotes = useCallback(async (
+    symbols = stockSymbols,
+    holdingSymbols = stockSymbols,
+  ) => {
     if (!symbols.length || isDemoMode || !displayEmail) return;
 
     try {
@@ -89,7 +97,10 @@ export function useStockQuotes({
           ? `${failures.length}개 종목은 최근 종가를 불러오지 못했습니다.`
           : "",
       );
-      window.localStorage.setItem(getStockAutoRefreshKey(storageOwnerKey), String(Date.now()));
+      // 보유 종목 전체를 갱신했을 때만 남겨, 나머지 종목의 자동 갱신이 밀리지 않게 한다.
+      if (holdingSymbols.every((symbol) => uniqueSymbols.includes(symbol))) {
+        window.localStorage.setItem(getStockAutoRefreshKey(storageOwnerKey), String(Date.now()));
+      }
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "최근 종가 업데이트 중 오류가 발생했습니다.";
@@ -117,10 +128,22 @@ export function useStockQuotes({
   ]);
 
   useEffect(() => {
-    if (!isAuthResolved || isDemoMode || !displayEmail || !stockSymbols.length) return;
-    if (!shouldRefreshStockQuotes(storageOwnerKey)) return;
+    if (!isAuthResolved || isDemoMode || !displayEmail) return;
+    // 계정이 바뀐 직후에는 이전 계정의 결과가 남아 있으므로 새로 불러올 때까지 기다린다.
+    if (loadedInvestments?.ownerKey !== storageOwnerKey) return;
+    if (autoCheckedLoadRef.current === loadedInvestments) return;
+    autoCheckedLoadRef.current = loadedInvestments;
+    if (!stockSymbols.length || !shouldRefreshStockQuotes(storageOwnerKey)) return;
     refreshStockQuotes();
-  }, [displayEmail, isAuthResolved, isDemoMode, refreshStockQuotes, stockSymbols.length, storageOwnerKey]);
+  }, [
+    displayEmail,
+    isAuthResolved,
+    isDemoMode,
+    loadedInvestments,
+    refreshStockQuotes,
+    stockSymbols.length,
+    storageOwnerKey,
+  ]);
 
   return { isStockRefreshing, refreshStockQuotes };
 }
