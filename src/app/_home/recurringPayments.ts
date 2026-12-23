@@ -129,3 +129,8 @@ export const groupPaymentsByOwner = <T extends RecurringPaymentRecord>(
 
   return grouped;
 };
+
+// 시작일과 종료일(둘 다 포함) 사이의 내역만 남긴다. 날짜는 YYYY-MM-DD.
+export const getItemsInRange = (items: Expense[], startKey: string, endKey: string) =>
+  items
+    .filter((item) => item.date >= startKey && item.date <= endKey);

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   getEffectiveActivePayments,
   getEffectivePausedPayments,
+  getItemsInRange,
   getMemoWithPauseState,
   getRestorablePaymentIds,
   groupPaymentsByOwner,
@@ -122,5 +123,28 @@ describe("메모 방식 일시정지 표시", () => {
     expect(isLegacyRecurringPaused(item)).toBe(true);
     expect(isLegacyRecurringPaused({ ...item, memo: "메모" })).toBe(false);
     expect(mapLegacyPausedExpense(item)).toEqual({ ...item, status: "cancelled" });
+  });
+});
+
+describe("기간 안의 내역", () => {
+  const item = (date: string) => ({
+    id: date,
+    user_id: "user-1",
+    amount: 1000,
+    type: "expense" as const,
+    entry_type: "savings" as const,
+    category: "📩저축",
+    memo: "",
+    date,
+    created_at: "2026-01-01T00:00:00.000Z",
+  });
+
+  it("시작일과 종료일을 포함하고 원래 순서를 유지한다", () => {
+    const items = ["2026-03-31", "2026-02-28", "2026-03-01", "2026-04-01"].map(item);
+
+    expect(ids(getItemsInRange(items, "2026-03-01", "2026-03-31"))).toEqual([
+      "2026-03-31",
+      "2026-03-01",
+    ]);
   });
 });
