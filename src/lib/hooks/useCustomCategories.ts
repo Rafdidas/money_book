@@ -41,6 +41,31 @@ export const useCustomCategories = ({ enabled, isDemoMode, defaultOptionsByType 
   const [mutationError, setMutationError] = useState("");
   const [busyKey, setBusyKey] = useState("");
 
+  // 켜지거나 저장소가 바뀌면 그 렌더부터 로딩 상태로 만든다.
+  const loadContextKey = `${enabled}:${isDemoMode}`;
+  const [previousLoadContextKey, setPreviousLoadContextKey] = useState(loadContextKey);
+  if (previousLoadContextKey !== loadContextKey) {
+    setPreviousLoadContextKey(loadContextKey);
+    setIsLoading(enabled);
+    if (enabled) setLoadError("");
+  }
+
+  // 상태를 건드리지 않는 조회. 결과는 도착한 뒤에 applyLoaded로 반영한다.
+  const loadCategories = useCallback(async () => {
+    try {
+      const items = await (isDemoMode ? readDemoCustomCategories() : getCustomCategories());
+      return { items, error: "" };
+    } catch {
+      return { items: [], error: "카테고리를 불러오지 못했습니다." };
+    }
+  }, [isDemoMode]);
+
+  const applyLoaded = useCallback(({ items, error }: { items: CustomCategory[]; error: string }) => {
+    setCategories(items);
+    if (error) setLoadError(error);
+    setIsLoading(false);
+  }, []);
+
   const reload = useCallback(async () => {
     if (!enabled) {
       setIsLoading(false);
@@ -49,17 +74,12 @@ export const useCustomCategories = ({ enabled, isDemoMode, defaultOptionsByType 
 
     setIsLoading(true);
     setLoadError("");
-    try {
-      setCategories(isDemoMode ? readDemoCustomCategories() : await getCustomCategories());
-    } catch {
-      setCategories([]);
-      setLoadError("카테고리를 불러오지 못했습니다.");
-    } finally {
-      setIsLoading(false);
-    }
-  }, [enabled, isDemoMode]);
+    applyLoaded(await loadCategories());
+  }, [applyLoaded, enabled, loadCategories]);
 
-  useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => {
+    if (enabled) void loadCategories().then(applyLoaded);
+  }, [applyLoaded, enabled, loadCategories]);
 
   const persistDemo = (next: CustomCategory[]) => {
     setCategories(next);

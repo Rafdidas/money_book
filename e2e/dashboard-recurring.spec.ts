@@ -52,10 +52,12 @@ const entryCard = (page: Page) => page.locator(".main-overview--form-card");
 const savingsCard = (page: Page) => page.locator(".main-overview--savings");
 const fixedCard = (page: Page) => page.locator(".main-overview--fix");
 
+// 새로고침 직후에는 Next 스트리밍의 숨은 사본(<div hidden id="S:0">)도 잡혀 보이는 요소만 고른다.
 const summaryCard = (page: Page, title: string) =>
   page
     .locator(".main-overview-card article")
-    .filter({ has: page.getByRole("heading", { name: title, exact: true }) });
+    .filter({ has: page.getByRole("heading", { name: title, exact: true }) })
+    .filter({ visible: true });
 
 const expectSummary = async (
   page: Page,
@@ -67,9 +69,9 @@ const expectSummary = async (
   await expect(value("이번 달 수입")).toHaveText(expected.income);
   await expect(value("이번 달 지출")).toHaveText(expected.expense);
   await expect(value("저축/투자")).toHaveText(expected.assets);
-  await expect(page.locator(".dashboard-expected-balance .main-overview--num")).toHaveText(
-    expected.remaining,
-  );
+  await expect(
+    page.locator(".dashboard-expected-balance .main-overview--num").filter({ visible: true }),
+  ).toHaveText(expected.remaining);
 };
 
 const confirmDialog = async (page: Page, message: string, button = "확인") => {

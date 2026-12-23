@@ -1,3 +1,20 @@
+# 2026-12-23 effect 안의 setState 경고 정리 (Stage 5-4a)
+
+**변경:** `refactor/stage-5-4a-effects` 브랜치. 새 의존성, DB 변경 없음.
+
+- 분석, 문의, 사용자 카테고리, 상세 내역 선택, 종목 검색의 `react-hooks/set-state-in-effect` 6건을 고치고 해당 파일은 다시 오류로 검사.
+- 분석 화면 조회 실패 시 "기록 없음" 대신 다시 시도 안내를 표시.
+- 문의 등록과 답변 저장 버튼에 `type="submit"`이 빠져(fca4ee8부터) 클릭해도 제출되지 않던 문제 수정.
+- E2E `expectSummary`, `summaryCard`는 보이는 요소만 고르게 수정.
+- 분석·문의 화면, 종목 검색, 카테고리, 상세 선택 테스트 추가.
+
+**검증:** ESLint 오류 0건(경고 5건), `tsc --noEmit`, Vitest 941/941, `npm run build`, E2E 54/54 통과. 로컬 가짜 Supabase 서버로 로그인해 1280px 라이트·375px 다크에서 확인: 문의 등록·답변 저장 클릭 시 각 1회 저장, 분석 실패 안내·재시도 재실패·복구, 빠른 연도 전환 시 마지막 해만 표시. 운영 Supabase에서는 확인하지 않음.
+
+**남은 일:**
+
+- `useStockQuotes`의 자동 종가 갱신 경고는 남김. 갱신 여부를 투자 기록 불러오기가 끝날 때 정하도록 바꾸면 없앨 수 있어 다음 차례에 함께 처리.
+- `HomeClient`, `useEntryForm`, `useSavingsForm`, `useFixedExpenseForm` 경고는 다음 차례.
+
 # 2026-12-23 옛 브라우저 투자 기록 이전 다시 시도
 
 **변경:** `fix/invest-legacy-import-retry` 브랜치. 새 의존성, DB 변경 없음.

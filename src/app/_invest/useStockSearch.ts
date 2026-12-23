@@ -15,32 +15,46 @@ export function useStockSearch() {
   const [isStockSearching, setIsStockSearching] = useState(false);
   const stockSearchRequestId = useRef(0);
 
-  useEffect(() => {
-    const requestId = ++stockSearchRequestId.current;
-    const query = stockQuery.trim();
-    const normalizedQuery = normalizeStockSearchText(query);
+  // 입력이 바뀐 렌더에서 바로 보일 결과와 서버에 물을 검색어를 정한다.
+  // request는 물을 때마다 새 객체라 effect가 입력 변경마다 디바운스를 다시 시작한다.
+  const [searchInput, setSearchInput] = useState<{
+    stockQuery: string;
+    isStockQueryComposing: boolean;
+    selectedStock: StockSearchItem | null;
+    request: { query: string } | null;
+  }>({ stockQuery, isStockQueryComposing, selectedStock, request: null });
+  if (
+    searchInput.stockQuery !== stockQuery ||
+    searchInput.isStockQueryComposing !== isStockQueryComposing ||
+    searchInput.selectedStock !== selectedStock
+  ) {
+    const normalizedQuery = normalizeStockSearchText(stockQuery.trim());
     const selectedStockLabel = selectedStock
       ? `${selectedStock.name} (${selectedStock.symbol})`
       : "";
-
-    if (
+    const isBlocked =
       isStockQueryComposing ||
       normalizedQuery.length < 2 ||
-      normalizeStockSearchText(selectedStockLabel) === normalizedQuery
-    ) {
-      setStockSearchItems([]);
-      setIsStockSearching(false);
-      return;
-    }
+      normalizeStockSearchText(selectedStockLabel) === normalizedQuery;
+    const readyItems = isBlocked ? [] : stockSearchResultCache.get(normalizedQuery);
 
-    const cachedItems = stockSearchResultCache.get(normalizedQuery);
-    if (cachedItems) {
-      if (requestId === stockSearchRequestId.current) {
-        setStockSearchItems(cachedItems);
-        setIsStockSearching(false);
-      }
-      return;
+    if (readyItems) {
+      setStockSearchItems(readyItems);
+      setIsStockSearching(false);
     }
+    setSearchInput({
+      stockQuery,
+      isStockQueryComposing,
+      selectedStock,
+      request: readyItems ? null : { query: normalizedQuery },
+    });
+  }
+  const searchRequest = searchInput.request;
+
+  useEffect(() => {
+    const requestId = ++stockSearchRequestId.current;
+    if (!searchRequest) return;
+    const normalizedQuery = searchRequest.query;
 
     const controller = new AbortController();
     const timeoutId = window.setTimeout(async () => {
@@ -82,7 +96,7 @@ export function useStockSearch() {
       controller.abort();
       window.clearTimeout(timeoutId);
     };
-  }, [isStockQueryComposing, selectedStock, stockQuery]);
+  }, [searchRequest]);
 
   return {
     stockQuery,
