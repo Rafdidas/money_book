@@ -22,15 +22,13 @@ import {
   toInvestmentStockPayload,
 } from "@/app/_invest/calculations";
 import {
-  ACCOUNT_BADGE_TONES,
-  SECTION_BADGE_TONES,
   formatEditableNumber,
-  formatKoreanWon,
-  formatSignedPercent,
-  formatSignedWon,
-  getChangeClassName,
-  investmentAccountLabel,
 } from "@/app/_invest/format";
+import InvestAllocationSection from "@/app/_invest/InvestAllocationSection";
+import InvestDetailSection from "@/app/_invest/InvestDetailSection";
+import InvestHoldingsTable from "@/app/_invest/InvestHoldingsTable";
+import InvestLimitSection from "@/app/_invest/InvestLimitSection";
+import InvestSummaryCards from "@/app/_invest/InvestSummaryCards";
 import {
   createDemoInvestmentStocks,
   createDemoStockQuotes,
@@ -70,10 +68,8 @@ import type {
   StockQuote,
   StockSearchItem,
 } from "@/types/stock";
-import { formatWon } from "@/utils/money";
 import {
   formatDecimalInput,
-  formatIntegerInput,
   parseFormattedNumber,
 } from "@/utils/numberInput";
 import { normalizeStockSearchText } from "@/utils/stock";
@@ -600,511 +596,43 @@ export default function InvestPage() {
         </section>
 
         <section className="main-overview invest-overview column-group column-group--gap-16">
-          <div className="invest-summary">
-            <Card as="article" className="invest-summary--primary">
-              <span className="label--md color-gray">총 평가금액</span>
-              <strong className="invest-summary--major title--lg">
-                {investmentTotals.isValuationReady
-                  ? formatWon(investmentTotals.currentValue)
-                  : "-"}
-              </strong>
-              <span className="caption--md color-gray">
-                {investmentTotals.isValuationReady
-                  ? latestQuoteBaseDate
-                    ? `기준일 ${latestQuoteBaseDate}`
-                    : latestQuoteUpdatedAt
-                      ? `${latestQuoteUpdatedAt} 조회 기준`
-                      : "최근 거래일 종가 기준 평가"
-                  : "최근 종가 업데이트 후 표시"}
-              </span>
-            </Card>
-            <Card as="article" className="invest-summary--item">
-              <span className="label--md color-gray">총 투자금액</span>
-              <strong className="title--md">
-                {formatWon(investmentTotals.totalCost)}
-              </strong>
-            </Card>
-            <Card as="article" className="invest-summary--item">
-              <span className="label--md color-gray">총 평가손익</span>
-              <strong
-                className={`title--md ${investmentTotals.isValuationReady ? getChangeClassName(investmentTotals.totalProfit) : ""}`}
-              >
-                {investmentTotals.isValuationReady
-                  ? formatSignedWon(investmentTotals.totalProfit)
-                  : "-"}
-              </strong>
-            </Card>
-            <Card as="article" className="invest-summary--item">
-              <span className="label--md color-gray">총 수익률</span>
-              <strong
-                className={`title--md ${investmentTotals.isValuationReady ? getChangeClassName(investmentTotals.totalProfitRate) : ""}`}
-              >
-                {investmentTotals.isValuationReady
-                  ? formatSignedPercent(investmentTotals.totalProfitRate)
-                  : "-"}
-              </strong>
-            </Card>
-            <Card as="article" className="invest-summary--item">
-              <span className="label--md color-gray">전일 대비</span>
-              <strong
-                className={`title--md ${investmentTotals.isValuationReady ? getChangeClassName(investmentTotals.dailyProfit) : ""}`}
-              >
-                {investmentTotals.isValuationReady
-                  ? formatSignedWon(investmentTotals.dailyProfit)
-                  : "-"}
-              </strong>
-              <span
-                className={`caption--md ${investmentTotals.isValuationReady ? getChangeClassName(investmentTotals.dailyProfitRate) : "color-gray"}`}
-              >
-                {investmentTotals.isValuationReady
-                  ? `전일 대비 ${formatSignedPercent(investmentTotals.dailyProfitRate)}`
-                  : "최근 종가 업데이트 후 표시"}
-              </span>
-            </Card>
-          </div>
+          <InvestSummaryCards
+            investmentTotals={investmentTotals}
+            latestQuoteBaseDate={latestQuoteBaseDate}
+            latestQuoteUpdatedAt={latestQuoteUpdatedAt}
+          />
 
-          <section className="invest-limits column-group column-group--gap-8">
-            <div className="invest-limits--heading row-group row-group--center row-group--between">
-              <div>
-                <h3 className="title--sm">절세계좌 한도</h3>
-                <p className="caption--lg color-gray">
-                  {limitYear}년 입력 한도 기준이며 실제 세제 혜택 한도와 다를 수 있습니다.
-                </p>
-              </div>
-            </div>
-            <div className="invest-limits--grid">
-              {accountLimitSummaries.map((limit) => (
-                <Card as="article" key={limit.accountType} className="invest-limit-card">
-                  <div className="row-group row-group--center row-group--between">
-                    <h4 className="title--sm">
-                      {investmentAccountLabel[limit.accountType]}
-                    </h4>
-                    <Badge tone={ACCOUNT_BADGE_TONES[limit.accountType]}>
-                      {limitYear}년
-                    </Badge>
-                  </div>
-                  <div className="invest-limit-card--numbers">
-                    <div>
-                      <span className="caption--md color-gray">현재 투자원금</span>
-                      <strong className="title--md">
-                        {formatWon(limit.investedAmount)}
-                      </strong>
-                    </div>
-                    <div className="tr">
-                      <span className="caption--md color-gray">남은 한도</span>
-                      <strong
-                        className={`label--lg ${limit.remainingAmount < 0 ? "color-red" : ""}`}
-                      >
-                        {limit.yearlyLimit ? formatWon(limit.remainingAmount) : "-"}
-                      </strong>
-                    </div>
-                  </div>
-                  <div
-                    className="invest-limit-card--progress"
-                    role="progressbar"
-                    aria-label={`${investmentAccountLabel[limit.accountType]} 사용률`}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={Number(
-                      Math.min(Math.max(limit.usageRate, 0), 100).toFixed(1),
-                    )}
-                  >
-                    <div
-                      className="invest-limit-card--progress-fill"
-                      style={{ width: `${Math.min(Math.max(limit.usageRate, 0), 100)}%` }}
-                    />
-                  </div>
-                  <p className="caption--md color-gray tr">
-                    {limit.yearlyLimit
-                      ? `사용률 ${limit.usageRate.toFixed(1)}%`
-                      : "한도를 입력해주세요."}
-                  </p>
-                  <div className="invest-limit-card--input row-group row-group--center row-group--gap-8">
-                    <label className="main-overview--field">
-                      <div className="row-group row-group--center row-group--gap-4">
-                        <span className="caption--md color-gray">연간 한도</span>
-                        <span className="caption--md">
-                          {accountLimitInputs[limit.accountType]
-                            ? `(${formatKoreanWon(parseFormattedNumber(accountLimitInputs[limit.accountType]))})`
-                            : ""}
-                        </span>
-                      </div>
+          <InvestLimitSection
+            limitYear={limitYear}
+            accountLimitSummaries={accountLimitSummaries}
+            accountLimitInputs={accountLimitInputs}
+            setAccountLimitInputs={setAccountLimitInputs}
+            handleAccountLimitSave={handleAccountLimitSave}
+          />
 
-                      <TextInput
-                        className="main-overview--control body--sm"
-                        type="text"
-                        inputMode="numeric"
-                        placeholder="한도 입력"
-                        value={accountLimitInputs[limit.accountType]}
-                        onChange={(event) =>
-                          setAccountLimitInputs((prev) => ({
-                            ...prev,
-                            [limit.accountType]: formatIntegerInput(event.target.value),
-                          }))
-                        }
-                      />
-                    </label>
-                    <Button
-                      type="button"
-                      variant="outline" size="md"
-                      onClick={() => handleAccountLimitSave(limit.accountType)}
-                    >
-                      저장
-                    </Button>
-                  </div>
-                </Card>
-              ))}
-            </div>
-          </section>
-
-          <section className="invest-allocation column-group column-group--gap-8">
-            <div>
-              <h3 className="title--sm">포트폴리오 비중</h3>
-              <p className="caption--lg color-gray">
-                최근 거래일 종가 기준 평가금액으로 자산 구성을 보여줍니다.
-              </p>
-            </div>
-            <div className="invest-allocation--grid">
-              {portfolioAllocations.map((allocation) => (
-                <Card as="article" key={allocation.title} className="invest-allocation-card">
-                  <div className="row-group row-group--center row-group--between">
-                    <h4 className="title--sm">{allocation.title}</h4>
-                    {investmentTotals.isValuationReady ? (
-                      <Badge tone={SECTION_BADGE_TONES[allocation.title] ?? "teal"}>
-                        {allocation.items.length.toLocaleString()}개
-                      </Badge>
-                    ) : null}
-                  </div>
-                  {investmentTotals.isValuationReady && allocation.items.length ? (
-                    <div className="invest-allocation-card--items">
-                      {allocation.items.map((item) => (
-                        <div key={item.key} className="invest-allocation-item">
-                          <div className="invest-allocation-item--heading">
-                            <div>
-                              <strong className="label--md">{item.label}</strong>
-                              <span className="caption--md color-gray">
-                                {item.detail}
-                              </span>
-                            </div>
-                            <div className="tr">
-                              <strong className="label--md">
-                                {item.rate.toFixed(1)}%
-                              </strong>
-                              <span className="caption--md color-gray">
-                                {formatWon(item.currentValue)}
-                              </span>
-                            </div>
-                          </div>
-                          <div
-                            className="invest-allocation-item--progress"
-                            role="progressbar"
-                            aria-label={`${item.label} 비중 ${item.rate.toFixed(1)}%`}
-                            aria-valuemin={0}
-                            aria-valuemax={100}
-                            aria-valuenow={Number(Math.min(Math.max(item.rate, 0), 100).toFixed(1))}
-                          >
-                            <div
-                              className="invest-allocation-item--progress-fill"
-                              style={{ width: `${Math.min(item.rate, 100)}%` }}
-                            />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="invest-allocation-card--empty caption--md color-gray">
-                      {investmentSummaries.length
-                        ? "최근 종가 업데이트 후 비중을 표시합니다."
-                        : "종목을 추가하면 비중을 표시합니다."}
-                    </p>
-                  )}
-                </Card>
-              ))}
-            </div>
-          </section>
+          <InvestAllocationSection
+            portfolioAllocations={portfolioAllocations}
+            investmentTotals={investmentTotals}
+            investmentSummaries={investmentSummaries}
+          />
 
           <div className={`invest-layout ${isStockPanelOpen ? "has-panel" : ""}`}>
             <Card as="section" className="invest-holdings column-group column-group--gap-16">
-              <div className="main-overview--section-header row-group row-group--center row-group--between">
-                <div>
-                  <h3 className="main-overview--title title--sm">보유 종목</h3>
-                  <p className="invest-section--description caption--lg">
-                    금융위원회 데이터는 실시간이 아니며 최근 거래일 종가 기준입니다.
-                    데이터는 일 1회 갱신되고, 기준일자로부터 영업일 하루 뒤 오후 1시 이후
-                    업데이트됩니다.
-                  </p>
-                  <p className="invest-section--description caption--lg">
-                    데이터 보유기관 연계 후 개방되는 정보라 실제 계좌 평가와 차이가 있을
-                    수 있습니다. 금요일 데이터는 보통 다음 영업일에 제공됩니다.
-                  </p>
-                  {stockQuoteMessage ? (
-                    <p className="invest-section--notice caption--lg">
-                      {stockQuoteMessage}
-                    </p>
-                  ) : null}
-                </div>
-                <Badge tone="violet">
-                  {investmentSummaries.length.toLocaleString()}개 보유
-                </Badge>
-              </div>
-              <div className="table--wrap table--wrap__invest">
-                <table className="table table--invest invest-holdings--table">
-                  <thead>
-                    <tr>
-                      <th>
-                        <div className="row-group row-group--center row-group--gap-4 first-th">
-                          종목명
-                          <button
-                            type="button"
-                            className="sort-btn"
-                            aria-label="종목명 정렬"
-                            onClick={() => handleStockSort("name")}
-                          >
-                            <AppIcon name="unfold_more" />
-                          </button>
-                        </div>
-                      </th>
-                      <th>최근 종가</th>
-                      <th>
-                        <div className="row-group row-group--center row-group--gap-4">
-                          평가손익
-                          <button
-                            type="button"
-                            className="sort-btn"
-                            aria-label="총 수익 정렬"
-                            onClick={() => handleStockSort("totalProfit")}
-                          >
-                            <AppIcon name="unfold_more" />
-                          </button>
-                        </div>
-                      </th>
-                      <th>
-                        <div className="row-group row-group--center row-group--gap-4">
-                          매입 / 평가
-                          <button
-                            type="button"
-                            className="sort-btn"
-                            aria-label="총 금액 정렬"
-                            onClick={() => handleStockSort("totalCost")}
-                          >
-                            <AppIcon name="unfold_more" />
-                          </button>
-                        </div>
-                      </th>
-                      <th>
-                        <div className="row-group row-group--center row-group--gap-4">
-                          전일 대비
-                          <button
-                            type="button"
-                            className="sort-btn"
-                            aria-label="전일 대비 정렬"
-                            onClick={() => handleStockSort("dailyProfit")}
-                          >
-                            <AppIcon name="unfold_more" />
-                          </button>
-                        </div>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {investmentSummaries.length ? (
-                      investmentSummaries.map((stock) => {
-                        const totalProfitClassName = stock.hasQuote
-                          ? getChangeClassName(stock.totalProfit)
-                          : "color-gray";
-                        const dailyProfitClassName = stock.hasQuote
-                          ? getChangeClassName(stock.dailyProfit)
-                          : "color-gray";
-
-                        return (
-                          <tr
-                            key={stock.groupKey}
-                            className={
-                              selectedSummary?.groupKey === stock.groupKey
-                                ? "is-selected"
-                                : ""
-                            }
-                            onClick={() => setSelectedGroupKey(stock.groupKey)}
-                            onKeyDown={(event) => {
-                              if (event.key !== "Enter" && event.key !== " ") return;
-                              event.preventDefault();
-                              setSelectedGroupKey(stock.groupKey);
-                            }}
-                            role="button"
-                            tabIndex={0}
-                            aria-pressed={selectedSummary?.groupKey === stock.groupKey}
-                          >
-                            <td className="tl">
-                              <div className="invest-holdings--select column-group column-group--gap-4">
-                                <p className="label--lg">{stock.name}</p>
-                                <span className="caption--md color-gray">
-                                  {stock.symbol} · {stock.market} ·{" "}
-                                  {stock.quantity.toLocaleString()}주
-                                </span>
-                                <Badge tone="info" className="caption--md">
-                                  {investmentAccountLabel[stock.accountType]}
-                                </Badge>
-                              </div>
-                            </td>
-                            <td className="tr">
-                              <p className="label--lg">
-                                {stock.hasQuote ? formatWon(stock.currentPrice) : "-"}
-                              </p>
-                              <span className="caption--md color-gray">
-                                평균 {formatWon(stock.averagePrice)}
-                              </span>
-                            </td>
-                            <td className="tr">
-                              <p className={`label--lg ${totalProfitClassName}`}>
-                                {stock.hasQuote
-                                  ? formatSignedPercent(stock.totalProfitRate)
-                                  : "-"}
-                              </p>
-                              <span className={`caption--md ${totalProfitClassName}`}>
-                                {stock.hasQuote
-                                  ? formatSignedWon(stock.totalProfit)
-                                  : "조회 전"}
-                              </span>
-                            </td>
-                            <td className="tr">
-                              <p className="label--lg">{formatWon(stock.totalCost)}</p>
-                              <span className="caption--md color-gray">
-                                평가{" "}
-                                {stock.hasQuote ? formatWon(stock.currentValue) : "-"}
-                              </span>
-                            </td>
-                            <td className="tr">
-                              <p className={`label--lg ${dailyProfitClassName}`}>
-                                {stock.hasQuote
-                                  ? formatSignedPercent(stock.dailyProfitRate)
-                                  : "-"}
-                              </p>
-                              <span className={`caption--md ${dailyProfitClassName}`}>
-                                {stock.hasQuote
-                                  ? formatSignedWon(stock.dailyProfit)
-                                  : "조회 전"}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    ) : (
-                      <tr>
-                        <td className="invest-empty" colSpan={5}>
-                          등록된 주식이 없습니다. 종목을 추가해 투자 현황을 확인해보세요.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+              <InvestHoldingsTable
+                investmentSummaries={investmentSummaries}
+                selectedSummary={selectedSummary}
+                stockQuoteMessage={stockQuoteMessage}
+                handleStockSort={handleStockSort}
+                setSelectedGroupKey={setSelectedGroupKey}
+              />
               {selectedSummary ? (
-                <section className="invest-detail column-group column-group--gap-16">
-                  <div className="invest-detail--header row-group row-group--center row-group--between">
-                    <div>
-                      <h4 className="title--sm">{selectedSummary.name}</h4>
-                      <p className="caption--md color-gray">
-                        {selectedSummary.symbol} · {selectedSummary.market} ·{" "}
-                        {investmentAccountLabel[selectedSummary.accountType]}
-                      </p>
-                    </div>
-                    <Badge tone="info">
-                      보유 기록 {selectedPurchaseRecords.length}건
-                    </Badge>
-                  </div>
-                  <div className="invest-detail--daily">
-                    <div>
-                      <span className="caption--md color-gray">최근 종가</span>
-                      <strong className="title--md">
-                        {selectedSummary.hasQuote
-                          ? formatWon(selectedSummary.currentPrice)
-                          : "-"}
-                      </strong>
-                    </div>
-                    <div className="tr">
-                      <span className="caption--md color-gray">전일 대비</span>
-                      <strong
-                        className={`label--lg ${
-                          selectedSummary.hasQuote
-                            ? getChangeClassName(selectedSummary.dailyProfit)
-                            : "color-gray"
-                        }`}
-                      >
-                        {selectedSummary.hasQuote
-                          ? `${formatSignedWon(selectedSummary.dailyProfit)} (${formatSignedPercent(selectedSummary.dailyProfitRate)})`
-                          : "최근 종가 업데이트 후 표시"}
-                      </strong>
-                    </div>
-                  </div>
-                  <div className="invest-detail--metrics">
-                    <div>
-                      <span className="caption--md color-gray">보유 수량</span>
-                      <strong className="label--lg">
-                        {selectedSummary.quantity.toLocaleString()}주
-                      </strong>
-                    </div>
-                    <div>
-                      <span className="caption--md color-gray">평균 매입가</span>
-                      <strong className="label--lg">
-                        {formatWon(selectedSummary.averagePrice)}
-                      </strong>
-                    </div>
-                    <div>
-                      <span className="caption--md color-gray">평가금액</span>
-                      <strong className="label--lg">
-                        {selectedSummary.hasQuote
-                          ? formatWon(selectedSummary.currentValue)
-                          : "-"}
-                      </strong>
-                    </div>
-                    <div>
-                      <span className="caption--md color-gray">평가손익</span>
-                      <strong
-                        className={`label--lg ${selectedSummary.hasQuote ? getChangeClassName(selectedSummary.totalProfit) : ""}`}
-                      >
-                        {selectedSummary.hasQuote
-                          ? formatSignedWon(selectedSummary.totalProfit)
-                          : "-"}
-                      </strong>
-                    </div>
-                  </div>
-                  <div className="invest-detail--purchases column-group column-group--gap-8">
-                    {selectedPurchaseRecords.map((stock) => (
-                      <article key={stock.id} className="invest-detail--purchase">
-                        <div className="invest-detail--purchase-copy">
-                          <strong className="label--md">
-                            {stock.purchaseDate || "구매일 미입력"}
-                          </strong>
-                          <span className="caption--md color-gray">
-                            {stock.quantity.toLocaleString()}주 ·{" "}
-                            {formatWon(stock.unitPrice)} ·{" "}
-                            {formatWon(stock.quantity * stock.unitPrice)}
-                          </span>
-                          {stock.memo ? (
-                            <span className="caption--md color-gray">{stock.memo}</span>
-                          ) : null}
-                        </div>
-                        <div className="row-group row-group--center row-group--gap-4">
-                          <Button
-                            type="button"
-                            variant="outline" size="xs"
-                            onClick={() => startStockEdit(stock)}
-                          >
-                            수정
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="negative" size="xs"
-                            onClick={() => handleStockDelete(stock)}
-                            disabled={deletingStockId === stock.id}
-                          >
-                            {deletingStockId === stock.id ? "삭제 중" : "삭제"}
-                          </Button>
-                        </div>
-                      </article>
-                    ))}
-                  </div>
-                </section>
+                <InvestDetailSection
+                  selectedSummary={selectedSummary}
+                  selectedPurchaseRecords={selectedPurchaseRecords}
+                  deletingStockId={deletingStockId}
+                  startStockEdit={startStockEdit}
+                  handleStockDelete={handleStockDelete}
+                />
               ) : null}
             </Card>
 
