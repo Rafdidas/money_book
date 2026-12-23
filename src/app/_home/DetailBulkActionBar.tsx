@@ -1,19 +1,18 @@
 "use client";
 
+import { Fragment } from "react";
 import { Button } from "@/components/ui/Button";
-import { formatWon } from "@/utils/money";
+import { getDetailBulkAmountLabels, type DetailBulkSelectionSummary } from "./detailBulkDelete";
 
 type DetailBulkActionBarProps = {
-  count: number;
-  total: number;
+  summary: DetailBulkSelectionSummary;
   isDeleting: boolean;
   onClear: () => void;
   onDelete: () => void;
 };
 
 export default function DetailBulkActionBar({
-  count,
-  total,
+  summary,
   isDeleting,
   onClear,
   onDelete,
@@ -21,7 +20,13 @@ export default function DetailBulkActionBar({
   return (
     <div className="detail-bulk-actions" aria-live="polite">
       <strong className="detail-bulk-actions__summary">
-        {count}건 선택 · 합계 {formatWon(total)}
+        {summary.count}건 선택
+        {getDetailBulkAmountLabels(summary).map((label) => (
+          <Fragment key={label}>
+            {" · "}
+            <span className="detail-bulk-actions__amount">{label}</span>
+          </Fragment>
+        ))}
       </strong>
       <div className="detail-bulk-actions__buttons">
         <Button

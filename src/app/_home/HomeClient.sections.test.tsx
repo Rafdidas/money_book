@@ -328,13 +328,13 @@ describe("HomeClient 상세 내역 선택", () => {
     click(rowBox(view, /^식비 .* 내역 선택$/));
     expect(allBox(view).indeterminate).toBe(true);
     expect(allBox(view).checked).toBe(false);
-    expect(bulkBar(view)).toHaveTextContent("1건 선택 · 합계 3,000원");
+    expect(bulkBar(view)).toHaveTextContent("1건 선택 · 지출 3,000원");
 
     click(rowBox(view, /^교통 /));
     click(rowBox(view, /^월급 /));
     expect(allBox(view).indeterminate).toBe(false);
     expect(allBox(view).checked).toBe(true);
-    expect(bulkBar(view)).toHaveTextContent("3건 선택 · 합계 54,000원");
+    expect(bulkBar(view)).toHaveTextContent("3건 선택 · 수입 50,000원 · 지출 4,000원");
 
     click(rowBox(view, /^월급 /));
     expect(allBox(view).indeterminate).toBe(true);
@@ -381,7 +381,7 @@ describe("HomeClient 선택 삭제", () => {
 
     await waitFor(() => expect(mocks.calls).toEqual([["deleteExpenses", ["bus", "food", "pay"]]]));
     expect(mocks.confirm).toHaveBeenCalledWith("선택한 내역 3건을 삭제할까요?", {
-      description: "합계 ₩ 54,000의 내역이 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
+      description: "수입 50,000원 · 지출 4,000원의 내역이 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
       confirmText: "삭제",
       cancelText: "취소",
     });
@@ -395,6 +395,21 @@ describe("HomeClient 선택 삭제", () => {
     expect(view.categories()).toEqual(["📩저축"]);
     expect(bulkBar(view)).not.toBeInTheDocument();
     expect(mocks.alert).not.toHaveBeenCalled();
+  });
+
+  it("금액이 모두 0원이면 확인창에 금액을 적지 않는다", async () => {
+    mocks.confirm.mockResolvedValueOnce(false);
+    const view = await setup([entry("free", "2026-03-10", "식비", 0, "무료")]);
+    click(allBox(view));
+    bulkDelete(view);
+
+    await waitFor(() =>
+      expect(mocks.confirm).toHaveBeenCalledWith("선택한 내역 1건을 삭제할까요?", {
+        description: "선택한 내역이 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
+        confirmText: "삭제",
+        cancelText: "취소",
+      }),
+    );
   });
 
   it("확인을 취소하면 아무것도 바꾸지 않는다", async () => {
