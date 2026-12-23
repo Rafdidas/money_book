@@ -69,6 +69,7 @@ import { getDateMap } from "@/utils/calendar";
 import { formatDate } from "@/utils/date";
 import { formatIntegerInput, parseFormattedNumber } from "@/utils/numberInput";
 import CategoryPieChart from "./charts/CategoryPieChart";
+import DashboardLoadError from "./DashboardLoadError";
 import DashboardScheduleCard from "./DashboardScheduleCard";
 import DashboardSummaryCards from "./DashboardSummaryCards";
 import DetailBulkActionBar from "./DetailBulkActionBar";
@@ -184,6 +185,8 @@ export default function HomeClient() {
   const [storedFixedExpenseRules, setStoredFixedExpenseRules] = useState<FixedExpenseRule[]>([]);
   const [storedFixedExpensePayments, setStoredFixedExpensePayments] = useState<FixedExpensePayment[]>([]);
   const [isDashboardLoading, setIsDashboardLoading] = useState(true);
+  const [hasLoadError, setHasLoadError] = useState(false);
+  const [reloadCount, setReloadCount] = useState(0);
   const [selectedDate, setSelectedDate] = useState(today);
   const [showCalendarModal, setShowCalendarModal] = useState(false);
   const [inlineFormMode, setInlineFormMode] = useState<InlineFormMode>("create");
@@ -287,6 +290,7 @@ export default function HomeClient() {
   useEffect(() => {
     if (!isAuthResolved) {
       setIsDashboardLoading(true);
+      setHasLoadError(false);
       return;
     }
 
@@ -298,6 +302,7 @@ export default function HomeClient() {
         setStoredSavingsPaidTotals(new Map());
         setStoredFixedExpenseRules([]);
         setStoredFixedExpensePayments([]);
+        setHasLoadError(false);
         setIsDashboardLoading(false);
       });
       return;
@@ -334,6 +339,7 @@ export default function HomeClient() {
           setStoredSavingsPayments(payments);
           setStoredFixedExpenseRules(fixedRules);
           setStoredFixedExpensePayments(fixedPayments);
+          setHasLoadError(false);
         }
       } catch {
         if (!isCancelled) {
@@ -343,6 +349,7 @@ export default function HomeClient() {
           setStoredSavingsPaidTotals(new Map());
           setStoredFixedExpenseRules([]);
           setStoredFixedExpensePayments([]);
+          setHasLoadError(true);
         }
       } finally {
         if (!isCancelled) {
@@ -361,8 +368,15 @@ export default function HomeClient() {
     dashboardRange.to,
     isAuthResolved,
     isDemoMode,
+    reloadCount,
     todayKey,
   ]);
+
+  const retryDashboardLoad = () => {
+    if (isDashboardLoading) return;
+    setIsDashboardLoading(true);
+    setReloadCount((count) => count + 1);
+  };
 
   const storedSavingsAccountMap = useMemo(
     () => new Map(storedSavingsAccounts.map((account) => [account.id, account])),
@@ -2020,6 +2034,9 @@ export default function HomeClient() {
             {formatHeaderDate(selectedDate)}
           </Button>
         </section>
+        {hasLoadError ? (
+          <DashboardLoadError isRetrying={isDashboardLoading} onRetry={retryDashboardLoad} />
+        ) : (
         <section className="column-group column-group--gap-16">
           <DashboardSummaryCards
             monthlySummary={dashboardMonthlySummary}
@@ -3179,6 +3196,7 @@ export default function HomeClient() {
 
           </div>
         </section>
+        )}
       </main>
 
       {showCalendarModal ? (

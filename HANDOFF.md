@@ -1,3 +1,16 @@
+# 2026-12-23 대시보드 조회 실패 안내
+
+**변경:** `fix/dashboard-load-error` 브랜치. 새 의존성, DB, SCSS 변경 없음.
+
+- 대시보드 조회가 실패하면 헤더는 두고 본문 대신 안내 카드(`DashboardLoadError.tsx`)와 "다시 시도" 버튼을 표시. 이전에는 안내 없이 0원·빈 내역이 보였음.
+- 다시 시도는 선택한 달의 범위를 다시 읽음. 실패 표시는 성공하거나 데모·인증 전환 때만 해제하고, 재시도 중에는 카드를 유지한 채 알림 문구만 비움(`aria-disabled`, 핸들러에서 중복 차단).
+- 누적액만 실패하는 경우, 데모 모드, 저장 뒤 다시 읽기는 그대로.
+- 본문 JSX는 diff를 줄이려고 조건만 감싸고 들여쓰기는 바꾸지 않음.
+
+**검증:** 새 테스트 `HomeClient.loadError.test.tsx` 12건 중 9건이 수정 전 코드에서 실패하는 것을 확인. `npx eslint src next.config.ts e2e` 오류 0, 경고 11. `npx tsc --noEmit` 통과. vitest(`--no-experimental-webstorage`, `.claude/**` 제외) 620/620. 더미 Supabase 값의 `npm run build` 통과. `next start`에서 전체 E2E 54/54. 로컬 가짜 Supabase 서버로 로그인 상태에서 조회 하나를 500으로 만들어 1280px, 375px 화면의 안내·재실패·복구를 확인(가로 넘침 없음, 재시도 중 포커스 유지). 화면 낭독기와 운영 Supabase는 확인하지 않았습니다.
+
+**남은 일:** 저장 뒤 다시 읽기가 실패하는 경우의 안내는 바꾸지 않음.
+
 # 2026-12-23 목록 조회 1,000건 잘림 수정
 
 **변경:** `fix/paginate-range-queries` 브랜치. 새 의존성, DB·화면 변경 없음.
