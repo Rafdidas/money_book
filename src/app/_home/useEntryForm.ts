@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type Dispatch,
   type SetStateAction,
@@ -33,6 +34,15 @@ type UseEntryFormOptions = {
   categoryState: ReturnType<typeof useCustomCategories>;
 };
 
+// 수정 폼에 채우는 저장 값이 같은지 비교한다. 다시 불러와 객체만 새로워진 경우는 같다고 본다.
+const hasSameFormValues = (left: Expense, right: Expense) =>
+  left.id === right.id &&
+  left.amount === right.amount &&
+  left.category === right.category &&
+  left.memo === right.memo &&
+  left.date === right.date &&
+  getInlineEntryType(left) === getInlineEntryType(right);
+
 // 내역 추가/수정 폼의 상태와 저장·삭제. 본문이 언마운트돼도 입력이 남도록 HomeClient에서 호출한다.
 export function useEntryForm({
   today,
@@ -57,6 +67,8 @@ export function useEntryForm({
   const [inlineEditListType, setInlineEditListType] = useState<InlineEntryType>("expense");
   const [isInlineSubmitting, setIsInlineSubmitting] = useState(false);
   const [isInlineDeleting, setIsInlineDeleting] = useState(false);
+  // 수정 폼을 마지막으로 채운 항목. 비어 있으면 다음에 반드시 채운다.
+  const filledExpenseRef = useRef<Expense | null>(null);
 
   const selectedDayItems = useMemo(
     () =>
@@ -114,6 +126,7 @@ export function useEntryForm({
 
   useEffect(() => {
     if (inlineFormMode === "create") {
+      filledExpenseRef.current = null;
       setInlineDate(selectedDateKey);
       return;
     }
@@ -124,6 +137,7 @@ export function useEntryForm({
       inlineEditItems[0];
 
     if (!nextExpense) {
+      filledExpenseRef.current = null;
       setInlineEditingId("");
       resetInlineCreateForm(selectedDateKey);
       return;
@@ -132,6 +146,9 @@ export function useEntryForm({
     if (nextExpense.id !== inlineEditingId) {
       setInlineEditingId(nextExpense.id);
     }
+    const filledExpense = filledExpenseRef.current;
+    if (filledExpense && hasSameFormValues(filledExpense, nextExpense)) return;
+    filledExpenseRef.current = nextExpense;
     fillInlineEditForm(nextExpense);
   }, [
     fillInlineEditForm,
@@ -253,9 +270,12 @@ export function useEntryForm({
             item.id === selectedInlineExpense.id ? { ...item, ...payload } : item,
           );
           writeDemoExpenses(nextExpenses);
+          // 저장한 내용이 전과 같아도 다듬어진 저장 값으로 다시 채운다.
+          filledExpenseRef.current = null;
           setExpenses(nextExpenses);
         } else {
           await updateExpense(selectedInlineExpense.id, payload);
+          filledExpenseRef.current = null;
           setExpenses((prev) =>
             prev.map((item) =>
               item.id === selectedInlineExpense.id ? { ...item, ...payload } : item,

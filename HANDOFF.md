@@ -1,3 +1,28 @@
+# 2026-12-23 수정 중 달력 날짜를 눌러도 입력 유지
+
+**변경:** `refactor/stage-5-2c-recurring` 브랜치(분리 작업과 별개). `useEntryForm.ts`만 수정. 새 의존성, DB, SCSS 변경 없음.
+
+- 수정 모드에서 대상 항목과 저장 내용(금액, 카테고리, 메모, 날짜, 분류)이 그대로면 폼을 다시 채우지 않음. 다시 불러와 객체만 새로워진 경우도 입력을 남김.
+- 수정 저장에 성공하면 내용이 전과 같아도 저장 값으로 다시 채움(앞뒤 공백 정리 유지).
+- 다른 달로 이동하면 입력이 유지되지 않는 것은 그대로.
+
+**검증:** 바꾸거나 추가한 테스트 중 6건이 수정 전 코드에서 실패하는 것을 확인. `npx eslint src next.config.ts e2e` 오류 0, 경고 11. `npx tsc --noEmit` 통과. vitest(`--no-experimental-webstorage`, `.claude/**` 제외) 740/740. `npm run build` 통과. 더미 Supabase 값의 `next start`에서 전체 E2E 54/54, 데모 모드 1280px·375px에서 날짜를 눌러도 입력이 남고 저장되는 것을 확인. 로그인 상태의 화면은 확인하지 않았습니다.
+
+**남은 일:** 적금·고정지출 수정 폼은 달을 바꾸면 저장하지 않은 입력이 저장 값으로 다시 채워짐(기존 동작).
+
+# 2026-12-23 대시보드 적금·고정지출 분리 (동작 변화 없음)
+
+**변경:** `refactor/stage-5-2c-recurring` 브랜치. 새 의존성, DB, SCSS 변경 없음.
+
+- `HomeClient.tsx`에서 `SavingsCard.tsx`, `SavingsMaturityModal.tsx`, `useSavingsForm.ts`, `FixedExpenseCard.tsx`, `useFixedExpenseForm.ts`를 분리(2,391줄 → 775줄). 적금과 고정지출은 합치지 않음.
+- 훅은 HomeClient에서 호출해 로딩 실패로 본문이 언마운트돼도 입력과 열린 메뉴가 남음. 데이터 상태, 조회, 계좌·규칙 목록 계산은 HomeClient에 둠.
+- 두 곳이 함께 쓰던 선택 월 필터만 `recurringPayments.ts`의 `getItemsInRange`로 옮김.
+- effect를 옮겨 온 두 훅을 `eslint.config.mjs`의 `set-state-in-effect` 경고 목록에 추가.
+
+**검증:** 새 테스트 `HomeClient.recurringForms.test.tsx` 44건이 옮기기 전 코드와 옮긴 뒤 코드에서 수정 없이 통과. 고정 날짜·데이터의 추가·수정·메뉴·만기 모달 화면 렌더 HTML과 입력값이 애니메이션 중간값 외 전후 동일(비교 파일은 남기지 않음). `npx eslint src next.config.ts e2e` 오류 0, 경고 11. `npx tsc --noEmit` 통과. vitest(`--no-experimental-webstorage`, `.claude/**` 제외) 727/727. `npm run build` 통과. 옮긴 구문을 AST로 원본과 대조해 122개 중 121개 동일(나머지는 `getItemsInRange` 호출), 카드 JSX는 줄 단위로 동일. 더미 Supabase 값의 `next start`에서 전체 E2E 54/54. 로그인 상태의 화면은 확인하지 않았습니다.
+
+**남은 일:** 5-3(투자 화면 분리), 5-4(lint 경고 정리).
+
 # 2026-12-23 선택 삭제 합계를 수입/지출/저축으로 분리
 
 **변경:** `refactor/stage-5-2b-entry-form` 브랜치(분리 작업과 별개). 새 의존성, DB 변경 없음. 삭제 동작, API, 선택 로직은 그대로.
