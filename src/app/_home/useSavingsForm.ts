@@ -2,7 +2,6 @@
 
 import {
   useCallback,
-  useEffect,
   useState,
   type Dispatch,
   type SetStateAction,
@@ -37,6 +36,12 @@ import {
   hasActivePayment,
   isLegacyRecurringPaused,
 } from "./recurringPayments";
+import {
+  hasSameRecurringFormValues,
+  mergeRecurringFormValues,
+  type FilledRecurringForm,
+  type RecurringFormValues,
+} from "./recurringFormMerge";
 import type {
   ExpenseFormData,
   InlineFormMode,
@@ -63,9 +68,19 @@ type UseSavingsFormOptions = {
   storedSavingsAccountMap: ReadonlyMap<string, StoredSavingsAccount>;
   storedSavingsPaymentsForListByAccount: ReadonlyMap<string, SavingsPayment[]>;
   isDemoMode: boolean;
+  hasLoadError: boolean;
   setExpenses: Dispatch<SetStateAction<Expense[]>>;
   refreshStoredSavings: () => Promise<void>;
 };
+
+const getSavingsFormValues = (account: SavingsAccount): RecurringFormValues => ({
+  amount: account.monthlyPayment.toLocaleString(),
+  day: String(account.paymentDay),
+  date: account.maturityDate,
+  hasNoDate: account.hasNoMaturity,
+  name: account.name,
+  currentAmount: account.initialAmount.toLocaleString(),
+});
 
 // 적금 폼·메뉴·만기 모달의 상태와 저장. 본문이 언마운트돼도 입력이 남도록 HomeClient에서 호출한다.
 export function useSavingsForm({
@@ -80,6 +95,7 @@ export function useSavingsForm({
   storedSavingsAccountMap,
   storedSavingsPaymentsForListByAccount,
   isDemoMode,
+  hasLoadError,
   setExpenses,
   refreshStoredSavings,
 }: UseSavingsFormOptions) {
@@ -101,7 +117,11 @@ export function useSavingsForm({
   const selectedSavingsAccount =
     savingsAccounts.find((account) => account.id === savingsEditingId) ?? null;
 
+  // 수정 폼을 마지막으로 채운 값. 비어 있으면 다음에 계좌 값으로 모두 채운다.
+  const [filledForm, setFilledForm] = useState<FilledRecurringForm | null>(null);
+
   const resetSavingsCreateForm = useCallback(() => {
+    setFilledForm(null);
     setSavingsPaymentAmount("");
     setSavingsPaymentDay("1");
     setSavingsMaturityDate(formatDate(selectedDate));
@@ -111,46 +131,52 @@ export function useSavingsForm({
     setSavingsName("");
   }, [selectedDate]);
 
-  const fillSavingsEditForm = useCallback((account: SavingsAccount) => {
-    setSavingsPaymentAmount(account.monthlyPayment.toLocaleString());
-    setSavingsPaymentDay(String(account.paymentDay));
-    setSavingsMaturityDate(account.maturityDate);
-    setSavingsHasNoMaturity(account.hasNoMaturity);
-    setSavingsStartsThisMonth(true);
-    setSavingsCurrentAmount(account.initialAmount.toLocaleString());
-    setSavingsName(account.name);
-  }, []);
+  const applySavingsFormValues = (values: RecurringFormValues) => {
+    setSavingsPaymentAmount(values.amount);
+    setSavingsPaymentDay(values.day);
+    setSavingsMaturityDate(values.date);
+    setSavingsHasNoMaturity(values.hasNoDate);
+    setSavingsName(values.name);
+    setSavingsCurrentAmount(values.currentAmount);
+  };
 
-  useEffect(() => {
-    if (savingsFormMode === "edit" && savingsAccounts.length === 0) {
-      setSavingsEditingId("");
-      setSavingsFormMode("create");
-      resetSavingsCreateForm();
-      return;
-    }
-
-    if (savingsFormMode === "create") return;
-
+  // 조회에 실패하면 목록이 비므로, 다시 불러올 때까지 선택과 입력을 그대로 둔다.
+  if (savingsFormMode === "edit" && !hasLoadError) {
     const nextAccount = selectedSavingsAccount ?? savingsAccounts[0];
+
     if (!nextAccount) {
       setSavingsEditingId("");
       setSavingsFormMode("create");
       resetSavingsCreateForm();
-      return;
+    } else {
+      if (nextAccount.id !== savingsEditingId) {
+        setSavingsEditingId(nextAccount.id);
+      }
+      const values = getSavingsFormValues(nextAccount);
+      if (filledForm?.id !== nextAccount.id) {
+        setFilledForm({ id: nextAccount.id, values });
+        applySavingsFormValues(values);
+        setSavingsStartsThisMonth(true);
+      } else if (!hasSameRecurringFormValues(filledForm.values, values)) {
+        // 같은 계좌의 값이 바뀌면(월 이동 등) 사용자가 고치지 않은 칸만 따라간다.
+        setFilledForm({ id: nextAccount.id, values });
+        applySavingsFormValues(
+          mergeRecurringFormValues(
+            {
+              amount: savingsPaymentAmount,
+              day: savingsPaymentDay,
+              date: savingsMaturityDate,
+              hasNoDate: savingsHasNoMaturity,
+              name: savingsName,
+              currentAmount: savingsCurrentAmount,
+            },
+            filledForm.values,
+            values,
+          ),
+        );
+      }
     }
-
-    if (nextAccount.id !== savingsEditingId) {
-      setSavingsEditingId(nextAccount.id);
-    }
-    fillSavingsEditForm(nextAccount);
-  }, [
-    fillSavingsEditForm,
-    resetSavingsCreateForm,
-    savingsAccounts,
-    savingsEditingId,
-    savingsFormMode,
-    selectedSavingsAccount,
-  ]);
+  }
 
   const handleSavingsModeChange = (mode: InlineFormMode) => {
     setSavingsFormMode(mode);
@@ -598,6 +624,8 @@ export function useSavingsForm({
             .map((item) => (keptIds.has(item.id) ? { ...item, memo: nextMemo } : item)),
         );
       }
+      // 고치던 만기일을 남기면 다시 저장할 때 만기 처리가 되돌아가므로 처리한 값으로 새로 채운다.
+      setFilledForm((current) => (current?.id === account.id ? null : current));
     } catch (error) {
       const message = error instanceof Error ? error.message : "만기 처리 중 오류가 발생했습니다.";
       alert(message);

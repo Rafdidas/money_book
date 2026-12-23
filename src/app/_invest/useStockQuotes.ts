@@ -10,11 +10,7 @@ import {
 } from "react";
 import { useAppAlert } from "@/components/app-alert/AppAlertProvider";
 import type { StockQuote } from "@/types/stock";
-import {
-  getStockAutoRefreshKey,
-  shouldRefreshStockQuotes,
-  writeStoredStockQuotes,
-} from "./storage";
+import { getStockAutoRefreshKey, writeStoredStockQuotes } from "./storage";
 
 const stockQuoteBatchSize = 20;
 
@@ -23,7 +19,7 @@ type UseStockQuotesOptions = {
   isAuthResolved: boolean;
   isDemoMode: boolean;
   storageOwnerKey: string;
-  loadedInvestments: { ownerKey: string } | null;
+  loadedInvestments: { ownerKey: string; needsQuoteRefresh: boolean } | null;
   stockSymbols: string[];
   stockQuotes: Record<string, StockQuote>;
   setStockQuotes: Dispatch<SetStateAction<Record<string, StockQuote>>>;
@@ -41,19 +37,16 @@ export function useStockQuotes({
   setStockQuotes,
   setStockQuoteMessage,
 }: UseStockQuotesOptions) {
-  const autoCheckedLoadRef = useRef<object | null>(null);
+  const sentAutoCheckRef = useRef<object | null>(null);
   const { alert } = useAppAlert();
   const [isStockRefreshing, setIsStockRefreshing] = useState(false);
 
-  // holdingSymbols는 요청 시점의 보유 종목이다. 저장 직후에는 호출하는 쪽이 새 목록을 넘긴다.
-  const refreshStockQuotes = useCallback(async (
-    symbols = stockSymbols,
-    holdingSymbols = stockSymbols,
-  ) => {
-    if (!symbols.length || isDemoMode || !displayEmail) return;
+  // 불러온 기록에 대한 자동 갱신 판단. 기록마다 한 번만 정한다.
+  const [autoCheck, setAutoCheck] = useState<{ load: object; shouldRefresh: boolean } | null>(null);
 
+  // 갱신 중 표시는 호출하는 쪽에서 켠다. effect에서 바로 부를 수 있게 나눴다.
+  const requestStockQuotes = useCallback(async (symbols: string[], holdingSymbols: string[]) => {
     try {
-      setIsStockRefreshing(true);
       const uniqueSymbols = [...new Set(symbols)];
       const quotes: StockQuote[] = [];
       const failures: { symbol: string; message: string }[] = [];
@@ -117,33 +110,41 @@ export function useStockQuotes({
     }
   }, [
     alert,
-    displayEmail,
-    isDemoMode,
     stockQuotes,
-    stockSymbols,
     storageOwnerKey,
     // useState의 setter라 참조가 바뀌지 않는다.
     setStockQuotes,
     setStockQuoteMessage,
   ]);
 
+  // holdingSymbols는 요청 시점의 보유 종목이다. 저장 직후에는 호출하는 쪽이 새 목록을 넘긴다.
+  const refreshStockQuotes = useCallback(async (
+    symbols = stockSymbols,
+    holdingSymbols = stockSymbols,
+  ) => {
+    if (!symbols.length || isDemoMode || !displayEmail) return;
+    setIsStockRefreshing(true);
+    await requestStockQuotes(symbols, holdingSymbols);
+  }, [displayEmail, isDemoMode, requestStockQuotes, stockSymbols]);
+
+  // 계정이 바뀐 직후에는 이전 계정의 결과가 남아 있으므로 새로 불러올 때까지 기다린다.
+  if (
+    isAuthResolved &&
+    !isDemoMode &&
+    displayEmail &&
+    loadedInvestments?.ownerKey === storageOwnerKey &&
+    autoCheck?.load !== loadedInvestments
+  ) {
+    const shouldRefresh = loadedInvestments.needsQuoteRefresh && stockSymbols.length > 0;
+    setAutoCheck({ load: loadedInvestments, shouldRefresh });
+    if (shouldRefresh) setIsStockRefreshing(true);
+  }
+
   useEffect(() => {
-    if (!isAuthResolved || isDemoMode || !displayEmail) return;
-    // 계정이 바뀐 직후에는 이전 계정의 결과가 남아 있으므로 새로 불러올 때까지 기다린다.
-    if (loadedInvestments?.ownerKey !== storageOwnerKey) return;
-    if (autoCheckedLoadRef.current === loadedInvestments) return;
-    autoCheckedLoadRef.current = loadedInvestments;
-    if (!stockSymbols.length || !shouldRefreshStockQuotes(storageOwnerKey)) return;
-    refreshStockQuotes();
-  }, [
-    displayEmail,
-    isAuthResolved,
-    isDemoMode,
-    loadedInvestments,
-    refreshStockQuotes,
-    stockSymbols.length,
-    storageOwnerKey,
-  ]);
+    if (!autoCheck?.shouldRefresh || sentAutoCheckRef.current === autoCheck) return;
+    sentAutoCheckRef.current = autoCheck;
+    void requestStockQuotes(stockSymbols, stockSymbols);
+  }, [autoCheck, requestStockQuotes, stockSymbols]);
 
   return { isStockRefreshing, refreshStockQuotes };
 }

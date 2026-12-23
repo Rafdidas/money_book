@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import HomeClient from "./HomeClient";
 
@@ -288,5 +289,84 @@ describe("HomeClient 로딩 실패 안내", () => {
     expect(document.body).not.toHaveTextContent(rawError);
     logs.forEach((log) => expect(JSON.stringify(log.mock.calls)).not.toContain(rawError));
     expect(mocks.alert).not.toHaveBeenCalled();
+  });
+});
+
+describe("HomeClient 불러오는 중 표시 시점", () => {
+  afterEach(() => {
+    mocks.appData.isAuthResolved = true;
+  });
+
+  const nextMonth = () => fireEvent.click(screen.getByRole("button", { name: "다음 달" }));
+  const loading = () => screen.queryByText("불러오는 중");
+
+  it("달을 바꾸면 조회가 끝날 때까지 표시한다", async () => {
+    await setup();
+    let resolve: (value: unknown[]) => void = () => undefined;
+    mocks.results.set("getExpensesByRange", () => new Promise((done) => (resolve = done)));
+
+    nextMonth();
+    expect(loading()).toBeInTheDocument();
+
+    await act(async () => resolve([]));
+    await waitForLoaded();
+  });
+
+  it("인증이 풀리면 표시하고 실패 안내를 지운 뒤, 확인되면 다시 불러온다", async () => {
+    fail("getExpensesByRange");
+    const view = await setup();
+
+    mocks.appData.isAuthResolved = false;
+    view.rerender(<HomeClient />);
+    expect(loading()).toBeInTheDocument();
+    expect(screen.queryByText(title)).not.toBeInTheDocument();
+
+    mocks.results.clear();
+    mocks.appData.isAuthResolved = true;
+    view.rerender(<HomeClient />);
+    expect(loading()).toBeInTheDocument();
+    await waitForLoaded();
+    expect(loadCount()).toBe(2);
+  });
+
+  it("데모 모드에서는 달을 바꾼 어느 렌더에서도 표시하지 않는다", async () => {
+    mocks.appData.isDemoMode = true;
+    const seen: boolean[] = [];
+    let watching = false;
+    render(
+      <Profiler id="home" onRender={() => watching && seen.push(loading() !== null)}>
+        <HomeClient />
+      </Profiler>,
+    );
+    await waitForLoaded();
+    watching = true;
+
+    await act(async () => void nextMonth());
+
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen).not.toContain(true);
+  });
+});
+
+describe("HomeClient 불러오는 중 첫 렌더", () => {
+  it("달을 바꾼 첫 렌더부터 표시한다", async () => {
+    mocks.results.set("getExpensesByRange", () => []);
+    const seen: boolean[] = [];
+    let watching = false;
+    render(
+      <Profiler
+        id="home"
+        onRender={() => watching && seen.push(screen.queryByText("불러오는 중") !== null)}
+      >
+        <HomeClient />
+      </Profiler>,
+    );
+    await waitForLoaded();
+    watching = true;
+
+    fireEvent.click(screen.getByRole("button", { name: "다음 달" }));
+
+    expect(seen[0]).toBe(true);
+    await waitForLoaded();
   });
 });

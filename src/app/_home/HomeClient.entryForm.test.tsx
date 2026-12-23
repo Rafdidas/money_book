@@ -871,3 +871,45 @@ describe("HomeClient 카테고리 관리 모달", () => {
     expect(view.custom()).toHaveValue("용돈벌이");
   });
 });
+
+describe("HomeClient 추가 모드의 날짜와 데이터 갱신", () => {
+  it("다른 데이터를 다시 불러오면 직접 고른 날짜는 선택일로 돌아가고 나머지는 남는다", async () => {
+    mocks.results.set("getSavingsAccounts", () => [
+      {
+        id: "account-1",
+        user_id: "user-1",
+        name: "여행 적금",
+        monthly_amount: 100000,
+        payment_day: 15,
+        start_date: "2026-03-15",
+        maturity_date: "2026-04-15",
+        has_no_maturity: false,
+        initial_amount: 0,
+        status: "active",
+        created_at: "2026-01-01T00:00:00.000Z",
+      },
+    ]);
+    mocks.results.set("getSavingsPaymentsByRange", () => [
+      {
+        id: "payment-1",
+        user_id: "user-1",
+        savings_account_id: "account-1",
+        amount: 100000,
+        payment_date: "2026-03-15",
+        status: "scheduled",
+        paid_at: null,
+        created_at: "2026-01-01T00:00:00.000Z",
+      },
+    ]);
+    const view = await setup();
+    change(view.amount(), "700");
+    change(view.date(), "2026-03-20");
+    const savings = within(view.get(".main-overview--savings"));
+
+    click(savings.getByRole("button", { name: "적금 메뉴 열기" }));
+    await act(async () => void click(savings.getByRole("menuitem")));
+
+    await waitFor(() => expect(view.date()).toHaveValue("2026-03-10"));
+    expect(view.amount()).toHaveValue("700");
+  });
+});

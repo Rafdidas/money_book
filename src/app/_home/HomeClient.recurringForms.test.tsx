@@ -507,7 +507,7 @@ describe("HomeClient 수정 모드의 선택과 초기화", () => {
     await waitFor(() => expect(values(fixedForm(view.fixed()))).toEqual(["", "1", "2026-03-10", ""]));
   });
 
-  it.each(["적금", "고정지출"])("%s: 달을 바꿔도 추가 입력은 남고, 수정 입력은 저장값으로 다시 채운다", async (kind) => {
+  it.each(["적금", "고정지출"])("%s: 달을 바꿔도 추가 입력과 고친 수정 입력은 남는다", async (kind) => {
     const view = await setup(second());
     const isSavings = kind === "적금";
     const card = () => (isSavings ? view.savings() : view.fixed());
@@ -519,12 +519,11 @@ describe("HomeClient 수정 모드의 선택과 초기화", () => {
     expect([form().amount.value, form().name.value, form().date.value]).toEqual(["7,000", "입력 중", "2026-03-10"]);
 
     tab(card(), "수정");
-    const saved = form().amount.value;
     type(form().amount, "7000");
     click(screen.getByRole("button", { name: "다음 달" }));
     await waitForLoaded();
     expect(card().getByRole("tab", { name: "수정" })).toHaveAttribute("aria-selected", "true");
-    expect(form().amount.value).toBe(saved);
+    expect(form().amount.value).toBe("7,000");
     // 추가로 돌아가면 그때의 선택일이 기본 날짜가 된다.
     tab(card(), "추가");
     expect(form().date.value).toBe("2026-05-01");

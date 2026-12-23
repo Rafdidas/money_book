@@ -5,6 +5,8 @@ import {
   fillNewStock,
   holdings,
   installHarness,
+  json,
+  network,
   kakao,
   keys,
   deferred,
@@ -674,5 +676,49 @@ describe("데모 모드", () => {
     await view.click(view.get(".invest-limit-card:nth-child(2) button"));
     expect(storedJson(keys.limits("demo"))).toEqual({ ISA: 0, PENSION: 300000 });
     noRemote();
+  });
+});
+
+describe("자동 종가 갱신 중 표시", () => {
+  const prices = () => {
+    const pending = deferred();
+    network.quotes = () => pending.promise;
+    return pending;
+  };
+
+  it.each([
+    ["성공", true],
+    ["실패", false],
+  ])("자동 요청 중에는 업데이트 중을 보이고 %s하면 되돌린다", async (_, ok) => {
+    const pending = prices();
+    const view = await setup({ stocks: holdings, lastRefresh: null, keepCalls: true });
+
+    expect(view.refreshButton()).toHaveTextContent("업데이트 중");
+    expect(view.refreshButton()).toBeDisabled();
+
+    pending.resolve(json({ quotes: [] }, ok));
+    await tick(1000);
+
+    expect(view.refreshButton()).toHaveTextContent("최근 종가 업데이트");
+    expect(view.refreshButton()).toBeEnabled();
+  });
+
+  it("계정을 바꾸면 새 계정을 불러온 뒤에 업데이트 중이 된다", async () => {
+    const view = await setup({ stocks: holdings });
+    const load = deferred();
+    mocks.results.set("getInvestmentStocks", () => load.promise);
+    const pending = prices();
+    mocks.appData.displayEmail = "other@example.com";
+    view.rerenderPage();
+    await tick();
+    expect(view.refreshButton()).not.toHaveTextContent("업데이트 중");
+
+    load.resolve([kakao]);
+    await tick();
+    expect(view.refreshButton()).toHaveTextContent("업데이트 중");
+
+    pending.resolve(json({ quotes: [] }));
+    await tick();
+    expect(view.refreshButton()).not.toHaveTextContent("업데이트 중");
   });
 });
