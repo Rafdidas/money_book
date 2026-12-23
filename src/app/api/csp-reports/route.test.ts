@@ -71,6 +71,14 @@ describe("POST /api/csp-reports", () => {
     });
   });
 
+  it("stores a report from the enforced policy", async () => {
+    await POST(legacyRequest({ disposition: "enforce", "effective-directive": "connect-src" }));
+
+    expect(insert).toHaveBeenCalledWith(
+      expect.objectContaining({ effective_directive: "connect-src", disposition: "enforce" }),
+    );
+  });
+
   it("stores a sanitized Reporting API CSP violation", async () => {
     const response = await POST(
       new Request("http://localhost/api/csp-reports", {
