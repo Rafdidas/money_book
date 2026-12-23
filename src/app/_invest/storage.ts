@@ -6,6 +6,8 @@ const stockHoldingsStoragePrefix = "money-book:stock-holdings";
 const stockQuotesStoragePrefix = "money-book:stock-quotes";
 const investmentAccountLimitsStoragePrefix = "money-book:investment-account-limits";
 const legacyStockImportSkipStoragePrefix = "money-book:stock-holdings-legacy-skip";
+const legacyStockImportPendingStoragePrefix = "money-book:stock-holdings-legacy-pending";
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const currentDemoStockHoldingsVersion = "1";
 
 export const getStockAutoRefreshKey = (ownerKey: string) =>
@@ -79,6 +81,64 @@ export const skipLegacyStockImport = (ownerKey: string) => {
     window.localStorage.setItem(getLegacyStockImportSkipKey(ownerKey), "1");
   } catch {
     // 저장이 막혀도 불러오기는 계속한다. 다음에 불러올 때 다시 남긴다.
+  }
+};
+
+const getLegacyStockImportPendingKey = (ownerKey: string) =>
+  `${legacyStockImportPendingStoragePrefix}:${ownerKey || "local"}`;
+
+// 옛 기록을 올릴 때 쓴 DB id. 옛 기록 순서대로 저장하며, 지금 기록과 맞지 않으면 null이다.
+export const readLegacyStockImportIds = (
+  ownerKey: string,
+  legacyStocks: InvestmentStock[],
+): string[] | null => {
+  if (typeof window === "undefined") return null;
+
+  try {
+    const stored = JSON.parse(
+      window.localStorage.getItem(getLegacyStockImportPendingKey(ownerKey)) || "null",
+    ) as { legacyId?: unknown; id?: unknown }[] | null;
+    if (!Array.isArray(stored) || stored.length !== legacyStocks.length) return null;
+
+    const ids = stored.flatMap((item, index) =>
+      item?.legacyId === legacyStocks[index].id &&
+      typeof item.id === "string" &&
+      uuidPattern.test(item.id)
+        ? [item.id]
+        : [],
+    );
+    return new Set(ids).size === legacyStocks.length ? ids : null;
+  } catch {
+    return null;
+  }
+};
+
+export const writeLegacyStockImportIds = (
+  ownerKey: string,
+  legacyStocks: InvestmentStock[],
+  ids: string[],
+) => {
+  if (typeof window === "undefined") return;
+
+  try {
+    window.localStorage.setItem(
+      getLegacyStockImportPendingKey(ownerKey),
+      JSON.stringify(legacyStocks.map((stock, index) => ({ legacyId: stock.id, id: ids[index] }))),
+    );
+  } catch {
+    // 저장이 막혀도 이전은 시도한다. 실패하면 DB에 기록이 생긴 뒤에는 다시 올리지 않는다.
+  }
+};
+
+export const removeImportedLegacyStocks = (ownerKey: string) => {
+  if (typeof window === "undefined") return;
+
+  try {
+    // 옛 기록을 먼저 지운다. 지우지 못하면 id가 남아 있어야 중복 저장을 막을 수 있다.
+    window.localStorage.removeItem(getStockHoldingsStorageKey(ownerKey));
+    window.localStorage.removeItem(getLegacyStockImportPendingKey(ownerKey));
+  } catch {
+    // 이전은 이미 끝났으므로 실패로 알리지 않는다. 다음에 불러올 때 다시 지운다.
   }
 };
 

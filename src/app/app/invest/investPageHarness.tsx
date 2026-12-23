@@ -58,6 +58,7 @@ export const keys = {
   limits: (owner = OWNER, year = 2026) => `money-book:investment-account-limits:${owner}:${year}`,
   refresh: (owner = OWNER) => `money-book-stock-last-refresh:${owner}`,
   legacySkip: (owner = OWNER) => `money-book:stock-holdings-legacy-skip:${owner}`,
+  legacyPending: (owner = OWNER) => `money-book:stock-holdings-legacy-pending:${owner}`,
   demoVersion: "money-book:demo-stock-holdings-version",
 };
 export const storedJson = (key: string) => JSON.parse(window.localStorage.getItem(key) ?? "null");

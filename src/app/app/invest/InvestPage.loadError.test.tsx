@@ -22,6 +22,8 @@ const description =
   "저장된 기록이 지워진 것은 아니에요. 인터넷 연결을 확인한 뒤 다시 시도해주세요.";
 const loading = "투자 기록을 불러오는 중입니다";
 const rawError = "RAW_DB_ERROR_DETAIL";
+const IMPORT_FAILED =
+  "이 브라우저에 남아 있던 옛 투자 기록을 옮기지 못했어요. 기록은 그대로 있고 다음에 자동으로 다시 옮기니, 직접 다시 입력하지 않아도 돼요.";
 const ALL = ["005930", "035720", "247540"];
 const loaders = ["getInvestmentStocks", "getInvestmentAccountLimits"];
 
@@ -187,7 +189,7 @@ describe("옛 기록 이전만 실패", () => {
     const view = await setup({ limits: { ISA: 0, PENSION: 0 }, keepCalls: true });
 
     expectLoaded(view);
-    expect(mocks.alert.mock.calls).toEqual([["종목 이전 실패"]]);
+    expect(mocks.alert.mock.calls).toEqual([[IMPORT_FAILED]]);
     expect(apiNames()).toContain("upsertInvestmentAccountLimit");
     expect(view.limitInput(0).value).toBe("");
     expect(storedJson(keys.stocks())).toHaveLength(1);
