@@ -2,14 +2,17 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { createClient, getQuote, getUser, rpc } = vi.hoisted(() => ({
+const { createClient, createServiceClient, getQuote, getUser, rpc, serviceRpc } = vi.hoisted(() => ({
   createClient: vi.fn(),
+  createServiceClient: vi.fn(),
+  serviceRpc: vi.fn(),
   getQuote: vi.fn(),
   getUser: vi.fn(),
   rpc: vi.fn(),
 }));
 
 vi.mock("@/lib/supabase/server", () => ({ createClient }));
+vi.mock("@/lib/supabase/service", () => ({ createServiceClient }));
 vi.mock("@/lib/fsc/stock", () => ({ getFscDomesticStockQuote: getQuote }));
 
 import { FscError } from "@/lib/fsc/errors";
@@ -39,6 +42,8 @@ describe("POST /api/stocks/quotes", () => {
     rpc.mockResolvedValue({ data: [{ is_allowed: true }], error: null });
     createClient.mockResolvedValue({ auth: { getUser }, rpc });
     getQuote.mockImplementation(async (symbol: string) => quoteOf(symbol));
+    serviceRpc.mockResolvedValue({ data: true, error: null });
+    createServiceClient.mockReturnValue({ rpc: serviceRpc });
     // 캐시는 모듈 상태라 테스트마다 새로 불러온다.
     vi.resetModules();
     ({ POST } = await import("./route"));
@@ -166,4 +171,106 @@ describe("POST /api/stocks/quotes", () => {
       expect(retried.status).toBe(200);
     },
   );
+});
+
+describe("POST /api/stocks/quotes 하루 외부 조회 한도", () => {
+  const QUOTA_FAILURE = {
+    code: "DAILY_LIMIT_EXCEEDED",
+    message: "오늘 새로 조회할 수 있는 종목 수를 넘었습니다. 내일 다시 시도해주세요.",
+  };
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    getUser.mockResolvedValue({ data: { user: { id: "user-1" } } });
+    rpc.mockResolvedValue({ data: [{ is_allowed: true }], error: null });
+    createClient.mockResolvedValue({ auth: { getUser }, rpc });
+    getQuote.mockImplementation(async (symbol: string) => quoteOf(symbol));
+    serviceRpc.mockResolvedValue({ data: true, error: null });
+    createServiceClient.mockReturnValue({ rpc: serviceRpc });
+    vi.resetModules();
+    ({ POST } = await import("./route"));
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("세션 사용자 id와 캐시에 없는 종목 수만 센다", async () => {
+    await POST(requestWith({ symbols: ["005930"], userId: "someone-else" }));
+    await POST(requestWith({ symbols: ["005930", "000660", "000660"] }));
+    await POST(requestWith({ symbols: ["005930", "000660"] }));
+
+    expect(serviceRpc.mock.calls).toEqual([
+      ["take_stock_quote_daily_quota", { p_user_id: "user-1", p_symbol_count: 1 }],
+      ["take_stock_quote_daily_quota", { p_user_id: "user-1", p_symbol_count: 1 }],
+    ]);
+  });
+
+  it("결과 없음으로 캐시한 종목은 세지 않는다", async () => {
+    getQuote.mockRejectedValue(new FscError("NOT_FOUND"));
+
+    await POST(requestWith({ symbols: ["000000"] }));
+    await POST(requestWith({ symbols: ["000000"] }));
+
+    expect(serviceRpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("한도를 넘어도 캐시에 있는 종목은 돌려주고 나머지는 failures에 담는다", async () => {
+    await POST(requestWith({ symbols: ["005930"] }));
+    serviceRpc.mockResolvedValue({ data: false, error: null });
+
+    const response = await POST(requestWith({ symbols: ["005930", "000660"] }));
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      quotes: [quoteOf("005930")],
+      failures: [{ symbol: "000660", ...QUOTA_FAILURE }],
+    });
+    expect(getQuote).toHaveBeenCalledTimes(1);
+  });
+
+  it("돌려줄 종가가 하나도 없으면 429", async () => {
+    serviceRpc.mockResolvedValue({ data: false, error: null });
+
+    const response = await POST(requestWith({ symbols: ["005930"] }));
+
+    expect(response.status).toBe(429);
+    await expect(response.json()).resolves.toEqual({
+      ...QUOTA_FAILURE,
+      failures: [{ symbol: "005930", ...QUOTA_FAILURE }],
+    });
+    expect(getQuote).not.toHaveBeenCalled();
+  });
+
+  it.each(["PGRST202", "42883"])("함수가 아직 없으면(%s) 조회를 허용하고 code만 남긴다", async (code) => {
+    serviceRpc.mockResolvedValue({ data: null, error: { code, message: "secret detail" } });
+
+    const response = await POST(requestWith({ symbols: ["005930"] }));
+
+    expect(response.status).toBe(200);
+    expect(getQuote).toHaveBeenCalledTimes(1);
+    const logged = JSON.stringify(vi.mocked(console.error).mock.calls);
+    expect(logged).toContain(code);
+    expect(logged).not.toContain("secret detail");
+  });
+
+  it("서비스 키가 없으면 조회를 허용한다", async () => {
+    createServiceClient.mockImplementation(() => {
+      throw new Error("Supabase service client is not configured.");
+    });
+
+    const response = await POST(requestWith({ symbols: ["005930"] }));
+
+    expect(response.status).toBe(200);
+    expect(getQuote).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).toContain("SERVICE_NOT_CONFIGURED");
+  });
+
+  it("그 밖의 오류에서는 외부 조회를 하지 않는다", async () => {
+    serviceRpc.mockResolvedValue({ data: null, error: { code: "57014", message: "timeout" } });
+
+    const response = await POST(requestWith({ symbols: ["005930"] }));
+
+    expect(response.status).toBe(502);
+    await expect(response.json()).resolves.toMatchObject({ code: "UPSTREAM_ERROR" });
+    expect(getQuote).not.toHaveBeenCalled();
+  });
 });

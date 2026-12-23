@@ -1,3 +1,16 @@
+# 2026-12-23 보안 개선 3단계: DB 권한과 사용량 제한
+
+**변경:** `origin/main`에서 만든 `security/stage-3-db-limits` 브랜치(배포 안 함). 새 의존성 없음.
+
+- 마이그레이션 `20261223000000`~`20261223000004`: anon 테이블 권한과 security definer 함수 실행 회수, authenticated 권한 축소, 두 인자 종가 제한 래퍼 삭제, 사용자별 행 수 상한과 문의 24시간 10건, 입력 열 길이 check(NOT VALID), CSP 보고 24시간 5,000건, 사용자별 하루 외부 조회 500종목.
+- 종가 API는 캐시에 없는 종목만 세고, 한도를 넘으면 `DAILY_LIMIT_EXCEEDED`(돌려줄 종가가 없으면 429). 함수나 서비스 키가 없으면 기존처럼 조회.
+- `session.ts`에 상한, 문의 제한, check 위반의 한국어 문구.
+- `supabase/checks/security_limits.sql`(로컬 전용 검사), `docs/db-limits.md`(사전 점검 SQL, 적용 순서, 되돌리기).
+
+**검증:** 격리한 로컬 스택(Postgres 17.12, GoTrue, PostgREST)에서 기존 마이그레이션 적용과 데이터 입력 후 새 마이그레이션을 3회 실행(파일당 단일 트랜잭션 2회, 문장별 1회). 옛 앱·새 앱의 DB 함수 호출 + 옛 DB 107/107, JWT 역할별 REST 검사(옛 앱 + 새 DB, 격리, 상한, 동시 요청 포함) 339/339, SQL 검사 PASS. pg_cron 삭제 작업 성공, count의 인덱스 사용 확인, 되돌리기 SQL 2회 실행(rollback). `npx eslint src next.config.ts` 오류 0, 경고 11. `npx tsc --noEmit` 통과. `npm audit --omit=dev` 0건. vitest(`--no-experimental-webstorage`, `.claude/**` 제외) 411/411. `npm run build` 통과. 화면을 바꾸지 않아 E2E는 생략. 운영 DB, 배포 사이트, 외부 API, 브라우저 화면은 확인하지 않았습니다. 로컬 `expenses` 기본 테이블은 임시 SQL로 재현한 것입니다.
+
+**남은 일:** 운영 DB 사전 점검은 완료(기존 데이터가 모두 상한 안, 마이그레이션 기록 일치). `main`에 병합하면 운영 DB에 자동 적용되므로 병합 전에 데이터 백업. Vercel의 `SUPABASE_SERVICE_ROLE_KEY` 확인. 병합 후 마이그레이션 적용 여부 확인. 적용 후 로그인해 저장과 종가 조회 확인.
+
 # 2026-12-23 FSC 종가 API V3 주소 전환
 
 **변경:** 금융위원회 API의 옛 주소 폐기(HTTP 400, returnReasonCode 12)에 대응해 주식·ETF 기본 주소와 기능 이름을 `_V3`로 교체(`src/lib/fsc/config.ts`, `stock.ts`). `FSC_STOCK_BASE_URL`, `FSC_SECURITIES_PRODUCT_BASE_URL` 재정의를 없애고 코드 상수로 고정하고 `.env.example`에서 제거. 서비스 키 변수는 유지. V3 경로·옛 환경 변수 무시·ETF 대체 조회 테스트 추가. 커밋·푸시·배포 안 함.

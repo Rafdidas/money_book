@@ -95,6 +95,9 @@ describe("requireUser", () => {
     [{ message: "TypeError: Failed to fetch", code: "" }, "네트워크 연결을 확인한 뒤 다시 시도해주세요."],
     [{ message: "custom_category_favorite_limit", code: "P0001" }, "자주 쓰는 카테고리는 유형별로 5개까지 지정할 수 있습니다."],
     [{ message: "column secret_column does not exist", code: "42703" }, "요청을 처리하지 못했습니다. 잠시 후 다시 시도해주세요."],
+    [{ message: "user_row_limit_exceeded", code: "P0001" }, "저장할 수 있는 항목 수를 넘었습니다. 필요 없는 항목을 삭제한 뒤 다시 시도해주세요."],
+    [{ message: "inquiry_daily_limit_exceeded", code: "P0001" }, "문의는 24시간 동안 10건까지 등록할 수 있습니다. 나중에 다시 시도해주세요."],
+    [{ message: 'new row for relation "expenses" violates check constraint "expenses_memo_length_check"', code: "23514" }, "입력한 값이 허용 범위를 벗어났습니다. 글자 수와 입력한 값을 확인해주세요."],
   ])("%o는 %s", (cause, message) => {
     expect(session.toDataError(cause).message).toBe(message);
   });
