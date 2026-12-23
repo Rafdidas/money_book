@@ -4,6 +4,7 @@ import { FscError } from "@/lib/fsc/errors";
 import { getFscDomesticStockQuote } from "@/lib/fsc/stock";
 import { CROSS_ORIGIN_FAILURE, isSameOriginRequest, readJsonObject } from "@/lib/security/request-guard";
 import { createClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/service";
 import type { StockQuote } from "@/types/stock";
 
 export const runtime = "nodejs";
@@ -17,7 +18,10 @@ const MAX_BODY_BYTES = 16 * 1024;
 const FAILURE_MESSAGES = {
   NOT_FOUND: "최근 거래일 종가를 찾지 못했습니다.",
   UPSTREAM_ERROR: "최근 종가를 가져오지 못했습니다. 잠시 후 다시 시도해주세요.",
+  DAILY_LIMIT_EXCEEDED: "오늘 새로 조회할 수 있는 종목 수를 넘었습니다. 내일 다시 시도해주세요.",
 };
+// 함수가 아직 없을 때의 code(PostgREST, PostgreSQL).
+const MISSING_FUNCTION_CODES = ["PGRST202", "42883"];
 
 type QuoteFailure = {
   symbol: string;
@@ -54,6 +58,40 @@ const getCachedDomesticStockQuote = async (symbol: string) => {
 
   pendingQuoteRequests.set(symbol, quoteRequest);
   return quoteRequest;
+};
+
+// 캐시나 진행 중인 요청으로 답할 수 있는 종목은 외부 API를 부르지 않는다.
+const needsUpstreamFetch = (symbol: string) =>
+  !quoteCache.get(symbol) && !notFoundCache.get(symbol) && !pendingQuoteRequests.has(symbol);
+
+/**
+ * 사용자별 하루 외부 조회 종목 수를 DB에서 센다. 거절되면 실패 code를 돌려준다.
+ * 마이그레이션 전이거나 서비스 키가 없는 환경에서는 기존처럼 조회를 허용한다.
+ */
+const takeDailyQuota = async (
+  userId: string,
+  symbolCount: number,
+): Promise<"DAILY_LIMIT_EXCEEDED" | "UPSTREAM_ERROR" | null> => {
+  let service: ReturnType<typeof createServiceClient>;
+  try {
+    service = createServiceClient();
+  } catch {
+    console.error("stock-quotes-daily-quota-skipped", { code: "SERVICE_NOT_CONFIGURED" });
+    return null;
+  }
+
+  const { data, error } = await service.rpc("take_stock_quote_daily_quota", {
+    p_user_id: userId,
+    p_symbol_count: symbolCount,
+  });
+
+  if (error) {
+    const { code } = describeError(error);
+    console.error("stock-quotes-daily-quota-failed", { code });
+    return MISSING_FUNCTION_CODES.includes(code) ? null : "UPSTREAM_ERROR";
+  }
+
+  return data === true ? null : "DAILY_LIMIT_EXCEEDED";
 };
 
 export async function POST(request: Request) {
@@ -127,8 +165,15 @@ export async function POST(request: Request) {
     const quotes: StockQuote[] = [];
     const failures: QuoteFailure[] = [];
 
-    for (let index = 0; index < uniqueSymbols.length; index += QUOTE_FETCH_CONCURRENCY) {
-      const batch = uniqueSymbols.slice(index, index + QUOTE_FETCH_CONCURRENCY);
+    const uncachedSymbols = uniqueSymbols.filter(needsUpstreamFetch);
+    const quotaFailure = uncachedSymbols.length
+      ? await takeDailyQuota(user.id, uncachedSymbols.length)
+      : null;
+    const blockedSymbols = quotaFailure ? uncachedSymbols : [];
+    const allowedSymbols = uniqueSymbols.filter((symbol) => !blockedSymbols.includes(symbol));
+
+    for (let index = 0; index < allowedSymbols.length; index += QUOTE_FETCH_CONCURRENCY) {
+      const batch = allowedSymbols.slice(index, index + QUOTE_FETCH_CONCURRENCY);
       const results = await Promise.allSettled(batch.map(getCachedDomesticStockQuote));
 
       results.forEach((result, resultIndex) => {
@@ -145,10 +190,21 @@ export async function POST(request: Request) {
       });
     }
 
+    if (quotaFailure) {
+      failures.push(
+        ...blockedSymbols.map((symbol) => ({
+          symbol,
+          code: quotaFailure,
+          message: FAILURE_MESSAGES[quotaFailure],
+        })),
+      );
+    }
+
     if (!quotes.length && failures.length) {
+      const isLimitOnly = failures.every((failure) => failure.code === "DAILY_LIMIT_EXCEEDED");
       return Response.json(
         { message: failures[0].message, code: failures[0].code, failures },
-        { status: 502 },
+        { status: isLimitOnly ? 429 : 502 },
       );
     }
 

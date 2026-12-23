@@ -10,9 +10,18 @@ const EXPIRED_MESSAGE = "로그인이 만료되었습니다. 다시 로그인해
 const JWT_REJECTED_CODES = ["PGRST301", "PGRST303"];
 const MESSAGES_BY_CODE: Record<string, string> = {
   "23505": "이미 등록된 항목입니다.",
+  "23514": "입력한 값이 허용 범위를 벗어났습니다. 글자 수와 입력한 값을 확인해주세요.",
   "42501": "접근 권한이 없습니다.",
   PGRST301: EXPIRED_MESSAGE,
   PGRST303: EXPIRED_MESSAGE,
+};
+// DB 트리거가 P0001로 올리는 고정 메시지.
+const MESSAGES_BY_TRIGGER: Record<string, string> = {
+  custom_category_favorite_limit: CUSTOM_CATEGORY_FAVORITE_LIMIT_MESSAGE,
+  user_row_limit_exceeded:
+    "저장할 수 있는 항목 수를 넘었습니다. 필요 없는 항목을 삭제한 뒤 다시 시도해주세요.",
+  inquiry_daily_limit_exceeded:
+    "문의는 24시간 동안 10건까지 등록할 수 있습니다. 나중에 다시 시도해주세요.",
 };
 const SESSION_REJECTED_CODES = new Set([
   "bad_jwt",
@@ -36,8 +45,7 @@ export class DataError extends Error {
 }
 
 const getSafeMessage = ({ message = "", code }: ErrorLike) => {
-  // DB 트리거(enforce_user_custom_category_favorite_limit)가 올리는 값이다.
-  if (message === "custom_category_favorite_limit") return CUSTOM_CATEGORY_FAVORITE_LIMIT_MESSAGE;
+  if (Object.hasOwn(MESSAGES_BY_TRIGGER, message)) return MESSAGES_BY_TRIGGER[message];
   if (!code && /failed to fetch|fetch failed|load failed|networkerror/i.test(message)) {
     return "네트워크 연결을 확인한 뒤 다시 시도해주세요.";
   }
