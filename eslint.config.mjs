@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
       "src/app/_home/HomeClient.tsx",
       // HomeClient.tsx에서 effect를 그대로 옮긴 훅입니다.
       "src/app/_home/useDetailSelection.ts",
+      // HomeClient.tsx에서 effect를 그대로 옮긴 훅입니다.
+      "src/app/_home/useEntryForm.ts",
       "src/app/app/analysis/page.tsx",
       "src/app/app/inquiries/page.tsx",
       "src/app/app/invest/page.tsx",

@@ -20,7 +20,6 @@ import { Card } from "@/components/ui/Card";
 import { DateField } from "@/components/ui/DateField";
 import { Select, TextInput } from "@/components/ui/FormControl";
 import { Tabs } from "@/components/ui/Tabs";
-import { useToast } from "@/components/ui/ToastProvider";
 import { useAppData } from "@/app/providers";
 import { useCustomCategories } from "@/lib/hooks/useCustomCategories";
 import { getEffectiveSavingsPaymentStatus } from "@/lib/savingsPaymentStatus";
@@ -28,9 +27,7 @@ import { useAppAlert } from "@/components/app-alert/AppAlertProvider";
 import { DEMO_USER_ID, readDemoExpenses, writeDemoExpenses } from "@/lib/demo";
 import "@/lib/chart";
 import {
-  createExpense,
   createExpenses,
-  deleteExpense,
   deleteExpenses,
   getExpensesByRange,
   updateExpense,
@@ -72,10 +69,9 @@ import DashboardDetailSection from "./DashboardDetailSection";
 import DashboardLoadError from "./DashboardLoadError";
 import DashboardScheduleCard from "./DashboardScheduleCard";
 import DashboardSummaryCards from "./DashboardSummaryCards";
+import EntryFormCard from "./EntryFormCard";
 import {
   getCategoryExpenseItems,
-  getInlineCategoryOptions,
-  getInlineEntryType,
   toFixedExpenseItems,
   toSavingsExpenseItems,
 } from "./dashboardItems";
@@ -100,10 +96,7 @@ import {
   getDashboardMonthlySummary,
   getDashboardScheduleSummary,
 } from "./dashboardSummary";
-import { getRecentCategoriesForType } from "./customCategories";
 import {
-  categoryOptions,
-  customCategoryValue,
   defaultCategoryOptionsByType,
   savingsCategory,
 } from "./constants";
@@ -124,17 +117,16 @@ import {
   formatHeaderDate,
   formatWon,
   getCalendarDays,
-  getMemoWithPreservedMeta,
   getNextMonthPaymentChangeMessage,
   getOpenEndedSavingsDate,
   getSavingsPaymentDates,
-  getVisibleMemo,
   isSavingsMaturityEditable,
   partitionSavingsItemsForMaturity,
   parseFixedExpenseMemo,
   parseSavingsMemo,
 } from "./utils";
 import { useDetailSelection } from "./useDetailSelection";
+import { useEntryForm } from "./useEntryForm";
 
 // 누적액만 실패하면 화면과 저장 흐름은 유지하고, 틀린 금액 대신 null을 돌려준다.
 const loadSavingsPaidTotals = async (to: string) => {
@@ -154,7 +146,6 @@ export default function HomeClient() {
     isAuthResolved,
   } = useAppData();
   const { alert, confirm } = useAppAlert();
-  const { toast } = useToast();
   const categoryState = useCustomCategories({
     isDemoMode,
     enabled: isAuthResolved,
@@ -174,17 +165,6 @@ export default function HomeClient() {
   const [reloadCount, setReloadCount] = useState(0);
   const [selectedDate, setSelectedDate] = useState(today);
   const [showCalendarModal, setShowCalendarModal] = useState(false);
-  const [inlineFormMode, setInlineFormMode] = useState<InlineFormMode>("create");
-  const [inlineEditingId, setInlineEditingId] = useState("");
-  const [inlineAmount, setInlineAmount] = useState("");
-  const [inlineCategory, setInlineCategory] = useState(categoryOptions[0]);
-  const [inlineCustomCategory, setInlineCustomCategory] = useState("");
-  const [inlineMemo, setInlineMemo] = useState("");
-  const [inlineDate, setInlineDate] = useState(formatDate(today));
-  const [inlineType, setInlineType] = useState<InlineEntryType>("expense");
-  const [inlineEditListType, setInlineEditListType] = useState<InlineEntryType>("expense");
-  const [isInlineSubmitting, setIsInlineSubmitting] = useState(false);
-  const [isInlineDeleting, setIsInlineDeleting] = useState(false);
   const [savingsFormMode, setSavingsFormMode] = useState<InlineFormMode>("create");
   const [savingsEditingId, setSavingsEditingId] = useState("");
   const [savingsPaymentAmount, setSavingsPaymentAmount] = useState("");
@@ -545,28 +525,9 @@ export default function HomeClient() {
     () => displayMonthlyExpenses.filter((item) => item.date === selectedDateKey),
     [displayMonthlyExpenses, selectedDateKey],
   );
-  const selectedDayItems = useMemo(
-    () =>
-      monthlyEditableExpenses.filter(
-        (item) =>
-          item.date === selectedDateKey && getInlineEntryType(item) === inlineEditListType,
-      ),
-    [inlineEditListType, monthlyEditableExpenses, selectedDateKey],
-  );
   const categoryExpenseItems = useMemo(
     () => getCategoryExpenseItems(monthlyExpenses),
     [monthlyExpenses],
-  );
-  const inlineEditItems = useMemo(
-    () =>
-      monthlyEditableExpenses
-        .filter((item) => getInlineEntryType(item) === inlineEditListType)
-        .sort((left, right) => {
-          const dateDiff = new Date(right.date).getTime() - new Date(left.date).getTime();
-          if (dateDiff !== 0) return dateDiff;
-          return right.created_at.localeCompare(left.created_at);
-        }),
-    [inlineEditListType, monthlyEditableExpenses],
   );
   const detailSelection = useDetailSelection({
     displayMonthlyExpenses,
@@ -575,26 +536,21 @@ export default function HomeClient() {
     isDemoMode,
     expenses,
     setExpenses,
-    onDeleted: (deletedIds) => {
-      if (inlineEditingId && deletedIds.has(inlineEditingId)) {
-        setInlineEditingId("");
-        setInlineFormMode("create");
-        resetInlineCreateForm();
-      }
-    },
+    onDeleted: (deletedIds) => entryForm.handleEntriesDeleted(deletedIds),
+  });
+  const entryForm = useEntryForm({
+    today,
+    selectedDateKey,
+    setSelectedDate,
+    monthlyEditableExpenses,
+    isDemoMode,
+    expenses,
+    setExpenses,
+    categoryState,
   });
 
-  const selectedInlineExpense =
-    inlineEditItems.find((item) => item.id === inlineEditingId) ?? null;
   const dayMap = getDateMap(displayMonthlyExpenses);
   const calendarDays = getCalendarDays(selectedDate);
-  const activeCategoryOptions = getInlineCategoryOptions(inlineType);
-  const recentCustomCategories = useMemo(
-    () => getRecentCategoriesForType(categoryState.categories, inlineType),
-    [categoryState.categories, inlineType],
-  );
-  const activeInlineTabType =
-    inlineFormMode === "edit" ? inlineEditListType : inlineType;
   const savingsAccounts = useMemo(
     () =>
       buildSavingsAccounts({
@@ -670,31 +626,6 @@ export default function HomeClient() {
     ],
   );
 
-  const resetInlineCreateForm = useCallback((date = selectedDateKey) => {
-    setInlineAmount("");
-    setInlineCategory(categoryOptions[0]);
-    setInlineCustomCategory("");
-    setInlineMemo("");
-    setInlineDate(date);
-    setInlineType("expense");
-  }, [selectedDateKey]);
-
-  const fillInlineEditForm = useCallback((expense: Expense) => {
-    const type = getInlineEntryType(expense);
-    const categoryList = getInlineCategoryOptions(type);
-
-    setInlineAmount(expense.amount.toLocaleString());
-    setInlineCategory(
-      categoryList.includes(expense.category) ? expense.category : customCategoryValue,
-    );
-    setInlineCustomCategory(
-      categoryList.includes(expense.category) ? "" : expense.category,
-    );
-    setInlineMemo(getVisibleMemo(expense.memo));
-    setInlineDate(expense.date);
-    setInlineType(type);
-  }, []);
-
   const resetSavingsCreateForm = useCallback(() => {
     setSavingsPaymentAmount("");
     setSavingsPaymentDay("1");
@@ -732,37 +663,6 @@ export default function HomeClient() {
     setFixedExpenseStartsThisMonth(true);
     setFixedExpenseName(account.name);
   }, []);
-
-  useEffect(() => {
-    if (inlineFormMode === "create") {
-      setInlineDate(selectedDateKey);
-      return;
-    }
-
-    const nextExpense =
-      inlineEditItems.find((item) => item.id === inlineEditingId) ??
-      selectedDayItems[0] ??
-      inlineEditItems[0];
-
-    if (!nextExpense) {
-      setInlineEditingId("");
-      resetInlineCreateForm(selectedDateKey);
-      return;
-    }
-
-    if (nextExpense.id !== inlineEditingId) {
-      setInlineEditingId(nextExpense.id);
-    }
-    fillInlineEditForm(nextExpense);
-  }, [
-    fillInlineEditForm,
-    inlineEditingId,
-    inlineEditItems,
-    inlineFormMode,
-    resetInlineCreateForm,
-    selectedDateKey,
-    selectedDayItems,
-  ]);
 
   useEffect(() => {
     if (savingsFormMode === "edit" && savingsAccounts.length === 0) {
@@ -826,68 +726,11 @@ export default function HomeClient() {
     selectedFixedExpenseAccount,
   ]);
 
-  const handleDelete = async (id: string) => {
-    if (isDemoMode) {
-      setExpenses((prev) => {
-        const next = prev.filter((item) => item.id !== id);
-        writeDemoExpenses(next);
-        return next;
-      });
-      if (inlineEditingId === id) {
-        setInlineEditingId("");
-        setInlineFormMode("create");
-        resetInlineCreateForm();
-      }
-      return;
-    }
-
-    await deleteExpense(id);
-    setExpenses((prev) => prev.filter((item) => item.id !== id));
-    if (inlineEditingId === id) {
-      setInlineEditingId("");
-      setInlineFormMode("create");
-      resetInlineCreateForm();
-    }
-  };
   const handleOverviewMonthChange = (offset: number) => {
     setSelectedDate(new Date(currentYear, currentMonth + offset, 1));
   };
-  const handleInlineModeChange = (mode: InlineFormMode) => {
-    setInlineFormMode(mode);
-    if (mode === "create") {
-      resetInlineCreateForm();
-    } else {
-      setInlineEditListType(inlineType);
-    }
-  };
-  const handleInlineTypeChange = (type: InlineEntryType) => {
-    if (inlineFormMode === "edit") {
-      if (!monthlyEditableExpenses.some((item) => getInlineEntryType(item) === type)) {
-        alert("이번 달 수정할 직접 입력 내역이 없습니다.");
-        return;
-      }
-
-      setInlineEditListType(type);
-      return;
-    }
-
-    const nextCategoryOptions = getInlineCategoryOptions(type);
-
-    setInlineType(type);
-    setInlineCategory(nextCategoryOptions[0]);
-    setInlineCustomCategory("");
-  };
-  const handleInlineClassificationChange = (type: InlineEntryType) => {
-    const nextCategoryOptions = getInlineCategoryOptions(type);
-
-    setInlineType(type);
-    setInlineCategory(nextCategoryOptions[0]);
-    setInlineCustomCategory("");
-  };
   const handleUseCustomCategory = (category: { type: InlineEntryType; name: string }) => {
-    handleInlineClassificationChange(category.type);
-    setInlineCategory(customCategoryValue);
-    setInlineCustomCategory(category.name);
+    entryForm.handleUseCustomCategory(category);
     setIsCategoryManagerOpen(false);
   };
   const handleSavingsModeChange = (mode: InlineFormMode) => {
@@ -1780,117 +1623,6 @@ export default function HomeClient() {
       setIsSavingsDeleting(false);
     }
   };
-  const handleInlineSubmit = async () => {
-    const amount = parseFormattedNumber(inlineAmount);
-    const category =
-      inlineCategory === customCategoryValue
-        ? inlineCustomCategory.trim()
-        : inlineCategory;
-
-    if (!amount || amount <= 0) {
-      alert("금액을 입력해주세요.");
-      return;
-    }
-    if (!category) {
-      alert("카테고리를 선택하거나 입력해주세요.");
-      return;
-    }
-
-    const trimmedMemo = inlineMemo.trim();
-    const memo =
-      inlineFormMode === "edit" && selectedInlineExpense
-        ? getMemoWithPreservedMeta(trimmedMemo, selectedInlineExpense.memo)
-        : trimmedMemo;
-
-    const payload: ExpenseFormData = {
-      amount,
-      category,
-      memo,
-      date: inlineDate,
-      type: inlineType === "income" ? "income" : "expense",
-      entry_type: inlineType,
-    };
-
-    try {
-      setIsInlineSubmitting(true);
-      if (inlineFormMode === "edit") {
-        if (!selectedInlineExpense) {
-          alert("수정할 내역을 선택해주세요.");
-          return;
-        }
-        if (isDemoMode) {
-          const nextExpenses = expenses.map((item) =>
-            item.id === selectedInlineExpense.id ? { ...item, ...payload } : item,
-          );
-          writeDemoExpenses(nextExpenses);
-          setExpenses(nextExpenses);
-        } else {
-          await updateExpense(selectedInlineExpense.id, payload);
-          setExpenses((prev) =>
-            prev.map((item) =>
-              item.id === selectedInlineExpense.id ? { ...item, ...payload } : item,
-            ),
-          );
-        }
-        if (getInlineEntryType(selectedInlineExpense) !== inlineType) {
-          setInlineEditListType(inlineType);
-        }
-      } else {
-        if (isDemoMode) {
-          const demoExpense: Expense = {
-            id: `demo-${Date.now()}`,
-            user_id: DEMO_USER_ID,
-            created_at: new Date().toISOString(),
-            ...payload,
-          };
-          const nextExpenses = [demoExpense, ...expenses];
-          writeDemoExpenses(nextExpenses);
-          setExpenses(nextExpenses);
-        } else {
-          const saved = await createExpense(payload);
-          setExpenses((prev) => [...prev, ...(saved || [])]);
-        }
-        resetInlineCreateForm(payload.date);
-      }
-      if (inlineCategory === customCategoryValue) {
-        try {
-          await categoryState.recordUsedCategory(inlineType, category);
-        } catch {
-          alert("최근 카테고리를 저장하지 못했습니다.");
-        }
-      }
-      setSelectedDate(new Date(`${payload.date}T00:00:00`));
-      toast(inlineFormMode === "edit" ? "내역을 수정했습니다." : "내역을 추가했습니다.", {
-        tone: "success",
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "저장 중 오류가 발생했습니다.";
-      alert(message);
-    } finally {
-      setIsInlineSubmitting(false);
-    }
-  };
-  const handleInlineDelete = async () => {
-    if (!selectedInlineExpense) {
-      alert("삭제할 내역을 선택해주세요.");
-      return;
-    }
-
-    const confirmed = await confirm("선택한 내역을 삭제할까요?");
-    if (!confirmed) return;
-
-    try {
-      setIsInlineDeleting(true);
-      await handleDelete(selectedInlineExpense.id);
-      toast("내역을 삭제했습니다.", { tone: "info" });
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "삭제 중 오류가 발생했습니다.";
-      alert(message);
-    } finally {
-      setIsInlineDeleting(false);
-    }
-  };
   const openCalendarModal = () => {
     setShowCalendarModal(true);
   };
@@ -1947,224 +1679,11 @@ export default function HomeClient() {
                 onDateSelect={setSelectedDate}
               />
               {/* 입력, 수정 */}
-              <Card as="div" className="overview-card main-overview--form-card column-group--center">
-                <div className="column-group column-group--gap-16">
-                  <div className="main-overview--section-header row-group row-group--center row-group--between">
-                    <h4 className="main-overview--title title--sm">내역 추가/수정</h4>
-                    <Tabs<InlineFormMode>
-                      ariaLabel="내역 입력 모드"
-                      className="main-overview--tabs bodyBold--sm"
-                      items={[
-                        { value: "create", label: "추가" },
-                        { value: "edit", label: "수정" },
-                      ]}
-                      value={inlineFormMode}
-                      onValueChange={handleInlineModeChange}
-                    />
-                  </div>
-                  <div className="main-overview--form">
-                    {inlineFormMode === "edit" ? (
-                      <label className="main-overview--field">
-                        <span className="label--md">이번 달 수정할 직접 입력 내역</span>
-                        <Select
-                          className="main-overview--control body--sm"
-                          value={inlineEditingId}
-                          onChange={(event) => setInlineEditingId(event.target.value)}
-                          disabled={inlineEditItems.length === 0}
-                        >
-                          {inlineEditItems.length === 0 ? (
-                            <option value="">이번 달 직접 입력 내역 없음</option>
-                          ) : (
-                            inlineEditItems.map((item) => (
-                              <option key={item.id} value={item.id}>
-                                {item.date} · {getVisibleMemo(item.memo) || item.category}{" "}
-                                · {item.amount.toLocaleString()}원
-                              </option>
-                            ))
-                          )}
-                        </Select>
-                      </label>
-                    ) : null}
-                    <Tabs<InlineEntryType>
-                      ariaLabel="내역 유형"
-                      className="main-overview--type-toggle main-overview--type-toggle__grid bodyBold--sm"
-                      items={[
-                        { value: "expense", label: "지출" },
-                        { value: "income", label: "수입" },
-                        { value: "savings", label: "저축" },
-                        { value: "investment", label: "투자" },
-                      ]}
-                      value={activeInlineTabType}
-                      onValueChange={handleInlineTypeChange}
-                    />
-                    {inlineType === "investment" ? (
-                      <p className="label--md invest-noti">
-                        투자금은 현재 주가와 무관하게, 투자한 금액을 기록하기 위한
-                        내역입니다.
-                      </p>
-                    ) : null}
-                    {inlineFormMode === "edit" ? (
-                      <label className="main-overview--field">
-                        <span className="label--md">대카테고리 변경</span>
-                        <Select
-                          className="main-overview--control body--sm"
-                          value={inlineType}
-                          onChange={(event) =>
-                            handleInlineClassificationChange(
-                              event.target.value as InlineEntryType,
-                            )
-                          }
-                        >
-                          <option value="expense">지출</option>
-                          <option value="income">수입</option>
-                          <option value="savings">저축</option>
-                          <option value="investment">투자</option>
-                        </Select>
-                      </label>
-                    ) : null}
-                    <div className="main-overview--form-grid">
-                      <label className="main-overview--field">
-                        <span className="label--md">카테고리</span>
-                        <Select
-                          className="main-overview--control body--sm"
-                          value={inlineCategory}
-                          onChange={(event) => setInlineCategory(event.target.value)}
-                        >
-                          {activeCategoryOptions.map((option) => (
-                            <option key={option} value={option}>
-                              {option}
-                            </option>
-                          ))}
-                          <option value={customCategoryValue}>직접 입력</option>
-                        </Select>
-                      </label>
-                      <label className="main-overview--field">
-                        <span className="label--md">날짜</span>
-                        <DateField
-                          className="main-overview--control body--sm"
-                          value={inlineDate}
-                          onChange={setInlineDate}
-                        />
-                      </label>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="outline" size="sm"
-                      onClick={() => setIsCategoryManagerOpen(true)}
-                    >
-                      카테고리 관리
-                    </Button>
-                    {inlineCategory === customCategoryValue ? (
-                      <div className="main-overview--field">
-                        <label
-                          className="label--md"
-                          htmlFor="inline-custom-category"
-                        >
-                          직접입력 카테고리
-                        </label>
-                        {recentCustomCategories.length ? (
-                          <div
-                            className="main-overview--custom-category-list"
-                            role="group"
-                            aria-label="최근 직접입력 카테고리"
-                          >
-                            {recentCustomCategories.map((customCategory) => (
-                              <span
-                                className="main-overview--custom-category-chip"
-                                key={customCategory.id}
-                              >
-                                <button
-                                  type="button"
-                                  onClick={() => setInlineCustomCategory(customCategory.name)}
-                                >
-                                  {customCategory.name}
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-label={`${customCategory.name} 최근 카테고리 삭제`}
-                                  onClick={() => void categoryState.deleteCategory(customCategory)}
-                                >
-                                  <AppIcon name="close" />
-                                </button>
-                              </span>
-                            ))}
-                          </div>
-                        ) : null}
-                        <TextInput
-                          id="inline-custom-category"
-                          className="main-overview--control body--sm"
-                          type="text"
-                          placeholder="예: 병원, 선물"
-                          value={inlineCustomCategory}
-                          onChange={(event) =>
-                            setInlineCustomCategory(event.target.value)
-                          }
-                        />
-                      </div>
-                    ) : null}
-                    <div className="main-overview--form-grid">
-                      <label className="main-overview--field">
-                        <span className="label--md">금액</span>
-                        <TextInput
-                          className="main-overview--control body--sm"
-                          type="text"
-                          inputMode="numeric"
-                          placeholder="0"
-                          value={inlineAmount}
-                          onChange={(event) =>
-                            setInlineAmount(formatIntegerInput(event.target.value))
-                          }
-                        />
-                      </label>
-                      <label className="main-overview--field">
-                        <span className="label--md">메모</span>
-                        <TextInput
-                          className="main-overview--control body--sm"
-                          type="text"
-                          placeholder="간단한 메모"
-                          value={inlineMemo}
-                          onChange={(event) => setInlineMemo(event.target.value)}
-                        />
-                      </label>
-                    </div>
-                    <div className="main-overview--actions row-group row-group--center row-group--gap-8">
-                      {inlineFormMode === "edit" ? (
-                        <Button
-                          variant="outline"
-                          size="md"
-                          className="main-overview--delete"
-                          onClick={handleInlineDelete}
-                          disabled={
-                            isInlineSubmitting ||
-                            isInlineDeleting ||
-                            !selectedInlineExpense
-                          }
-                        >
-                          {isInlineDeleting ? "삭제 중..." : "삭제"}
-                        </Button>
-                      ) : null}
-                      <Button
-                        variant="primary"
-                        size="md"
-                        full
-                        className="main-overview--submit"
-                        onClick={handleInlineSubmit}
-                        disabled={
-                          isInlineSubmitting ||
-                          isInlineDeleting ||
-                          (inlineFormMode === "edit" && !selectedInlineExpense)
-                        }
-                      >
-                        {isInlineSubmitting
-                          ? "저장 중..."
-                          : inlineFormMode === "edit"
-                            ? "수정 저장"
-                            : "내역 추가"}
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              </Card>
+              <EntryFormCard
+                {...entryForm}
+                onOpenCategoryManager={() => setIsCategoryManagerOpen(true)}
+                onDeleteCategory={categoryState.deleteCategory}
+              />
               {/* 카테고리 지출 비율 */}
               <CategoryRateCard items={categoryExpenseItems} />
             </div>
@@ -2791,12 +2310,12 @@ export default function HomeClient() {
               headingId="home-category-manager-title"
               heading="내 카테고리 관리"
               categories={categoryState.categories}
-              selectedType={inlineType}
+              selectedType={entryForm.inlineType}
               isLoading={categoryState.isLoading}
               loadError={categoryState.loadError}
               mutationError={categoryState.mutationError}
               busyKey={categoryState.busyKey}
-              onTypeChange={handleInlineClassificationChange}
+              onTypeChange={entryForm.handleInlineClassificationChange}
               onRetry={() => void categoryState.reload()}
               onAdd={categoryState.addCategory}
               onRename={categoryState.renameCategory}
