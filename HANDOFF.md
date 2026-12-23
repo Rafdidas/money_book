@@ -1,3 +1,15 @@
+# 2026-12-23 투자 화면 상태·effect·입력 패널 분리 (동작 변화 없음)
+
+**변경:** `refactor/stage-5-3c-invest-hooks` 브랜치. 새 의존성, DB, SCSS 변경 없음.
+
+- `app/invest/page.tsx`의 상태, effect, 핸들러, 입력 패널을 `src/app/_invest/`의 `useStockSearch`, `useInvestments`, `useStockQuotes`, `useInvestmentForm`, `InvestEditorPanel`로 분리(814줄 → 230줄).
+- 불러오기 effect가 종가 상태를 쓰고 자동 갱신 effect보다 먼저 실행되어야 해서 `stockQuotes`와 안내 문구는 `useInvestments`에 둠. page의 훅 호출 순서가 effect 순서.
+- `eslint.config.mjs`의 경고 목록에서 invest page를 빼고 `useStockQuotes`, `useStockSearch`를 추가.
+
+**검증:** 요청 횟수 테스트 16건(`InvestPage.requests.test.tsx`)을 추가해 옮기기 전 코드와 옮긴 뒤 코드에서 수정 없이 통과. 고정 시각의 대표 상태에서 렌더 HTML, 입력값, API·fetch·localStorage 쓰기 기록이 전후 동일(비교 파일은 남기지 않음). `npx eslint src next.config.ts e2e` 오류 0, 경고 11. `npx tsc --noEmit` 통과. vitest(`--no-experimental-webstorage`, `.claude/**` 제외) 868/868. `npm run build` 통과. 더미 Supabase 값의 `next start`에서 전체 E2E 54/54. 로컬 가짜 Supabase 서버의 로그인 상태에서 종가 성공·실패 각 15단계(불러오기, 검색, 추가, 수정, 삭제, 새로고침 등)의 요청·화면 글자·입력값·localStorage가 옮기기 전과 동일. 운영 Supabase와 실제 종가 API는 확인하지 않았습니다.
+
+**남은 일:** 5-4(lint 경고 정리). 기존 동작: 마지막 종가 갱신이 없거나 12시간이 지난 상태에서 종가 조회가 실패하면 보유 목록이 바뀔 때마다 전체 종목을 다시 요청함. 투자 기록 불러오기 실패 시 알림 뒤 빈 화면.
+
 # 2026-12-23 투자 화면 표시 카드 분리 (동작 변화 없음)
 
 **변경:** `refactor/stage-5-3b-invest-sections` 브랜치. 새 의존성, DB, SCSS 변경 없음.

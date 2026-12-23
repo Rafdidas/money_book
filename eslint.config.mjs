@@ -20,7 +20,10 @@ const eslintConfig = defineConfig([
       "src/app/_home/useSavingsForm.ts",
       "src/app/app/analysis/page.tsx",
       "src/app/app/inquiries/page.tsx",
-      "src/app/app/invest/page.tsx",
+      // app/invest/page.tsx에서 effect를 그대로 옮긴 훅입니다.
+      "src/app/_invest/useStockQuotes.ts",
+      // app/invest/page.tsx에서 effect를 그대로 옮긴 훅입니다.
+      "src/app/_invest/useStockSearch.ts",
       "src/lib/hooks/useCustomCategories.ts",
     ],
     rules: { "react-hooks/set-state-in-effect": "warn" },
