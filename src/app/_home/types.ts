@@ -21,7 +21,8 @@ export type SavingsAccount = SavingsMeta & {
   source: "legacy" | "new";
   status?: SavingsAccountStatus;
   items: Expense[];
-  currentAmount: number;
+  // 누적액을 읽지 못하면 null
+  currentAmount: number | null;
   monthlyPayment: number;
   nextPaymentDate: string;
 };

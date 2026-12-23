@@ -53,6 +53,7 @@ import {
   createSavingsPayments,
   deleteSavingsAccount,
   getSavingsAccounts,
+  getSavingsPaidPayments,
   getSavingsPaymentsByRange,
   updateSavingsAccount,
   updateSavingsPayments,
@@ -85,6 +86,7 @@ import {
   buildFixedExpenseAccounts,
   buildSavingsAccounts,
   filterAccountsForMonth,
+  sumSavingsPaidByAccount,
 } from "./recurringAccounts";
 import {
   getEffectiveActivePayments,
@@ -148,6 +150,15 @@ import {
   parseSavingsMemo,
 } from "./utils";
 
+// 누적액만 실패하면 화면과 저장 흐름은 유지하고, 틀린 금액 대신 null을 돌려준다.
+const loadSavingsPaidTotals = async (to: string) => {
+  try {
+    return sumSavingsPaidByAccount(await getSavingsPaidPayments(to));
+  } catch {
+    return null;
+  }
+};
+
 export default function HomeClient() {
   const today = useMemo(() => new Date(), []);
   const {
@@ -167,6 +178,9 @@ export default function HomeClient() {
   const [isCategoryManagerOpen, setIsCategoryManagerOpen] = useState(false);
   const [storedSavingsAccounts, setStoredSavingsAccounts] = useState<StoredSavingsAccount[]>([]);
   const [storedSavingsPayments, setStoredSavingsPayments] = useState<SavingsPayment[]>([]);
+  const [storedSavingsPaidTotals, setStoredSavingsPaidTotals] = useState<
+    ReadonlyMap<string, number> | null
+  >(() => new Map());
   const [storedFixedExpenseRules, setStoredFixedExpenseRules] = useState<FixedExpenseRule[]>([]);
   const [storedFixedExpensePayments, setStoredFixedExpensePayments] = useState<FixedExpensePayment[]>([]);
   const [isDashboardLoading, setIsDashboardLoading] = useState(true);
@@ -235,19 +249,22 @@ export default function HomeClient() {
     if (!isAuthResolved || isDemoMode) {
       setStoredSavingsAccounts([]);
       setStoredSavingsPayments([]);
+      setStoredSavingsPaidTotals(new Map());
       return;
     }
 
-    const [accounts, payments] = await Promise.all([
+    const [accounts, payments, paidTotals] = await Promise.all([
       getSavingsAccounts(),
       getSavingsPaymentsByRange(dashboardRange.from, dashboardRange.to, {
         includeCancelled: true,
       }),
+      loadSavingsPaidTotals(todayKey),
     ]);
 
     setStoredSavingsAccounts(accounts);
     setStoredSavingsPayments(payments);
-  }, [dashboardRange.from, dashboardRange.to, isAuthResolved, isDemoMode]);
+    setStoredSavingsPaidTotals(paidTotals);
+  }, [dashboardRange.from, dashboardRange.to, isAuthResolved, isDemoMode, todayKey]);
 
   const refreshStoredFixedExpenses = useCallback(async () => {
     if (!isAuthResolved || isDemoMode) {
@@ -278,6 +295,7 @@ export default function HomeClient() {
         setExpenses(readDemoExpenses());
         setStoredSavingsAccounts([]);
         setStoredSavingsPayments([]);
+        setStoredSavingsPaidTotals(new Map());
         setStoredFixedExpenseRules([]);
         setStoredFixedExpensePayments([]);
         setIsDashboardLoading(false);
@@ -296,6 +314,7 @@ export default function HomeClient() {
           payments,
           fixedRules,
           fixedPayments,
+          paidTotals,
         ] = await Promise.all([
           getExpensesByRange(dashboardRange.from, dashboardRange.to),
           getSavingsAccounts(),
@@ -306,8 +325,10 @@ export default function HomeClient() {
           getFixedExpensePaymentsByRange(dashboardRange.from, dashboardRange.to, {
             includeCancelled: true,
           }),
+          loadSavingsPaidTotals(todayKey),
         ]);
         if (!isCancelled) {
+          setStoredSavingsPaidTotals(paidTotals);
           setExpenses(data || []);
           setStoredSavingsAccounts(accounts);
           setStoredSavingsPayments(payments);
@@ -319,6 +340,7 @@ export default function HomeClient() {
           setExpenses([]);
           setStoredSavingsAccounts([]);
           setStoredSavingsPayments([]);
+          setStoredSavingsPaidTotals(new Map());
           setStoredFixedExpenseRules([]);
           setStoredFixedExpensePayments([]);
         }
@@ -339,6 +361,7 @@ export default function HomeClient() {
     dashboardRange.to,
     isAuthResolved,
     isDemoMode,
+    todayKey,
   ]);
 
   const storedSavingsAccountMap = useMemo(
@@ -635,6 +658,7 @@ export default function HomeClient() {
         expenses,
         storedSavingsAccounts,
         storedSavingsPaymentsByAccount,
+        storedSavingsPaidTotals,
         today,
         currentYear,
         currentMonth,
@@ -644,6 +668,7 @@ export default function HomeClient() {
       currentYear,
       expenses,
       storedSavingsAccounts,
+      storedSavingsPaidTotals,
       storedSavingsPaymentsByAccount,
       today,
     ],
@@ -1349,10 +1374,18 @@ export default function HomeClient() {
       return;
     }
 
-    const savingsOriginalStartDate =
+    const savingsFirstLoadedDate =
       savingsFormMode === "edit" && selectedSavingsAccount?.items[0]
         ? new Date(`${selectedSavingsAccount.items[0].date}T00:00:00`)
         : selectedDate;
+    // 계좌 방식 수정은 조회된 첫 납입이 아니라 저장된 시작일을 쓴다.
+    const savingsStoredStartDate =
+      savingsFormMode === "edit" && selectedSavingsAccount?.source === "new"
+        ? storedSavingsAccountMap.get(selectedSavingsAccount.id)?.start_date
+        : undefined;
+    const savingsOriginalStartDate = savingsStoredStartDate
+      ? new Date(`${savingsStoredStartDate}T00:00:00`)
+      : savingsFirstLoadedDate;
     const savingsChangeStartDate =
       savingsFormMode === "edit"
         ? new Date(currentYear, currentMonth + (savingsStartsThisMonth ? 0 : 1), 1)
@@ -1362,7 +1395,12 @@ export default function HomeClient() {
       return;
     }
     const savingsEndDate = savingsHasNoMaturity
-      ? getOpenEndedSavingsDate(savingsOriginalStartDate)
+      ? // 시작일이 오래돼도 생성 기간이 줄지 않도록 조회된 첫 납입일과 비교해 늦은 쪽부터 센다.
+        getOpenEndedSavingsDate(
+          savingsOriginalStartDate > savingsFirstLoadedDate
+            ? savingsOriginalStartDate
+            : savingsFirstLoadedDate,
+        )
       : savingsMaturityDate;
 
     const meta: SavingsMeta = {
@@ -1403,7 +1441,6 @@ export default function HomeClient() {
             name,
             monthly_amount: paymentAmount,
             payment_day: paymentDay,
-            start_date: formatDate(savingsOriginalStartDate),
             maturity_date: savingsHasNoMaturity ? null : savingsMaturityDate,
             has_no_maturity: savingsHasNoMaturity,
             initial_amount: initialAmount,
@@ -1522,10 +1559,18 @@ export default function HomeClient() {
       return;
     }
 
-    const originalStartDate =
+    const firstLoadedDate =
       fixedExpenseFormMode === "edit" && selectedFixedExpenseAccount?.items[0]
         ? new Date(`${selectedFixedExpenseAccount.items[0].date}T00:00:00`)
         : selectedDate;
+    // 규칙 방식 수정은 조회된 첫 납입이 아니라 저장된 시작일을 쓴다.
+    const storedStartDate =
+      fixedExpenseFormMode === "edit" && selectedFixedExpenseAccount?.source === "new"
+        ? storedFixedExpenseRuleMap.get(selectedFixedExpenseAccount.id)?.start_date
+        : undefined;
+    const originalStartDate = storedStartDate
+      ? new Date(`${storedStartDate}T00:00:00`)
+      : firstLoadedDate;
     const changeStartDate =
       fixedExpenseFormMode === "edit"
         ? new Date(currentYear, currentMonth + (fixedExpenseStartsThisMonth ? 0 : 1), 1)
@@ -1536,7 +1581,10 @@ export default function HomeClient() {
     }
 
     const fixedEndDate = fixedExpenseHasNoEndDate
-      ? getOpenEndedSavingsDate(originalStartDate)
+      ? // 시작일이 오래돼도 생성 기간이 줄지 않도록 조회된 첫 납입일과 비교해 늦은 쪽부터 센다.
+        getOpenEndedSavingsDate(
+          originalStartDate > firstLoadedDate ? originalStartDate : firstLoadedDate,
+        )
       : fixedExpenseEndDate;
     const meta: FixedExpenseMeta = {
       id:
@@ -1577,7 +1625,6 @@ export default function HomeClient() {
             amount,
             category: name,
             payment_day: paymentDay,
-            start_date: formatDate(originalStartDate),
             end_date: fixedExpenseHasNoEndDate ? null : fixedExpenseEndDate,
             has_no_end_date: fixedExpenseHasNoEndDate,
             status: "active",
@@ -2566,7 +2613,11 @@ export default function HomeClient() {
                                   </td>
                                   <td>{account.name}</td>
                                   <td>{formatCompactWon(account.monthlyPayment)}</td>
-                                  <td>{formatCompactWon(account.currentAmount)}</td>
+                                  <td>
+                                    {account.currentAmount === null
+                                      ? "확인 불가"
+                                      : formatCompactWon(account.currentAmount)}
+                                  </td>
                                   <td>매월 {account.paymentDay}일</td>
                                   <td>
                                     {account.hasNoMaturity

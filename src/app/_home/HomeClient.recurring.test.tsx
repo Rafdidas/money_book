@@ -70,9 +70,13 @@ vi.mock("@/lib/api/savings", () => ({
   createSavingsPayments: mocks.api("createSavingsPayments"),
   deleteSavingsAccount: mocks.api("deleteSavingsAccount"),
   getSavingsAccounts: mocks.api("getSavingsAccounts", () => mocks.data.savingsAccounts),
-  getSavingsPaymentsByRange: mocks.api(
-    "getSavingsPaymentsByRange",
-    () => mocks.data.savingsPayments,
+  getSavingsPaidPayments: mocks.api("getSavingsPaidPayments", (to) =>
+    (mocks.data.savingsPayments as PaymentRow[]).filter(
+      (row) => row.status !== "cancelled" && row.payment_date <= (to as string),
+    ),
+  ),
+  getSavingsPaymentsByRange: mocks.api("getSavingsPaymentsByRange", (from, to) =>
+    inRange(mocks.data.savingsPayments, from, to),
   ),
   updateSavingsAccount: mocks.api("updateSavingsAccount"),
   updateSavingsPayments: mocks.api("updateSavingsPayments"),
@@ -82,14 +86,21 @@ vi.mock("@/lib/api/fixedExpense", () => ({
   createFixedExpensePayments: mocks.api("createFixedExpensePayments"),
   createFixedExpenseRule: mocks.api("createFixedExpenseRule", () => ({ id: "rule-new" })),
   deleteFixedExpenseRule: mocks.api("deleteFixedExpenseRule"),
-  getFixedExpensePaymentsByRange: mocks.api(
-    "getFixedExpensePaymentsByRange",
-    () => mocks.data.fixedPayments,
+  getFixedExpensePaymentsByRange: mocks.api("getFixedExpensePaymentsByRange", (from, to) =>
+    inRange(mocks.data.fixedPayments, from, to),
   ),
   getFixedExpenseRules: mocks.api("getFixedExpenseRules", () => mocks.data.fixedRules),
   updateFixedExpensePayments: mocks.api("updateFixedExpensePayments"),
   updateFixedExpenseRule: mocks.api("updateFixedExpenseRule"),
 }));
+
+type PaymentRow = { payment_date: string; status: string };
+// 실제 API처럼 조회 범위 밖의 납입은 돌려주지 않는다.
+function inRange(rows: unknown[], from: unknown, to: unknown) {
+  return (rows as PaymentRow[]).filter(
+    (row) => row.payment_date >= (from as string) && row.payment_date <= (to as string),
+  );
+}
 
 const createdAt = "2026-01-01T00:00:00.000Z";
 const months = ["2026-02", "2026-03", "2026-04"];
@@ -202,6 +213,7 @@ const legacyFixed = () =>
 const refreshSavings = [
   ["getSavingsAccounts"],
   ["getSavingsPaymentsByRange", "2025-03-01", "2027-03-31", { includeCancelled: true }],
+  ["getSavingsPaidPayments", "2026-03-10"],
 ];
 const refreshFixed = [
   ["getFixedExpenseRules"],
@@ -328,7 +340,6 @@ describe("HomeClient 적금 API 호출", () => {
     name: "여행 적금",
     monthly_amount: 150000,
     payment_day: 15,
-    start_date: "2026-02-15",
     maturity_date: "2026-04-15",
     has_no_maturity: false,
     initial_amount: 500000,
@@ -580,7 +591,6 @@ describe("HomeClient 고정지출 API 호출", () => {
           amount: 40000,
           category: "통신비",
           payment_day: 25,
-          start_date: "2026-02-25",
           end_date: "2026-04-25",
           has_no_end_date: false,
           status: "active",
@@ -784,5 +794,204 @@ describe("HomeClient 내역 API 호출", () => {
     click(button(view.detail(), "선택 삭제"));
 
     await expectCalls([["deleteExpenses", ["e-1"]]]);
+  });
+});
+
+// 시작일부터 count개월 동안 매월 같은 날의 납입 행을 만든다.
+const monthlyRows = (
+  owner: Record<string, string>,
+  from: string,
+  count: number,
+  amount: number,
+  status = "scheduled",
+) => {
+  const [year, month, day] = from.split("-").map(Number);
+  return Array.from({ length: count }, (_, index) => {
+    const date = new Date(Date.UTC(year, month - 1 + index, day)).toISOString().slice(0, 10);
+    return {
+      id: `${Object.values(owner)[0]}-${date}-${status}`,
+      user_id: "user-1",
+      ...owner,
+      amount,
+      payment_date: date,
+      status,
+      paid_at: null,
+      created_at: createdAt,
+    };
+  });
+};
+const savingsOwner = (id: string) => ({ savings_account_id: id });
+const openSavings = (start: string) => ({
+  ...savingsAccount,
+  start_date: start,
+  maturity_date: null,
+  has_no_maturity: true,
+});
+// 2023-01부터 2028-12까지. 2026-03-10 기준 납입분은 38건이다.
+const longSavings = () => ({
+  savingsAccounts: [openSavings("2023-01-15")],
+  savingsPayments: monthlyRows(savingsOwner("account-1"), "2023-01-15", 72, 100000),
+});
+
+const currentAmountOf = (view: Awaited<ReturnType<typeof setup>>, name: string) =>
+  within(view.savings().getByRole("row", { name: new RegExp(name) })).getAllByRole("cell")[3]
+    .textContent;
+const moveMonth = async (name: "이전 달" | "다음 달", times: number) => {
+  for (let index = 0; index < times; index += 1) {
+    click(screen.getByRole("button", { name }));
+    await waitFor(() => expect(screen.queryByText("불러오는 중")).not.toBeInTheDocument());
+  }
+};
+
+describe("HomeClient 적금 누적 납입액", () => {
+  it("12개월보다 오래된 납입도 모두 더한다", async () => {
+    const view = await setup(longSavings());
+
+    expect(currentAmountOf(view, "여행 적금")).toBe("430만원");
+  });
+
+  it.each([
+    ["1년 넘은 과거", "이전 달" as const],
+    ["1년 넘은 미래", "다음 달" as const],
+  ])("%s 달을 봐도 오늘까지의 누적액은 같다", async (_label, name) => {
+    const view = await setup(longSavings());
+    await moveMonth(name, 14);
+
+    expect(currentAmountOf(view, "여행 적금")).toBe("430만원");
+  });
+
+  it("계좌별로 초기 금액을 더하고 중복·취소·미래 납입은 한 번만 세거나 뺀다", async () => {
+    const first = monthlyRows(savingsOwner("account-1"), "2024-01-15", 30, 100000);
+    const duplicate = { ...first[0], id: "duplicate", created_at: "2026-02-01T00:00:00.000Z" };
+    const view = await setup({
+      savingsAccounts: [
+        savingsAccount,
+        { ...savingsAccount, id: "account-2", name: "비상 적금", initial_amount: 0 },
+      ],
+      savingsPayments: [
+        ...first,
+        duplicate,
+        ...monthlyRows(savingsOwner("account-2"), "2024-01-15", 2, 70000, "cancelled"),
+        ...monthlyRows(savingsOwner("account-2"), "2024-03-15", 30, 30000),
+      ],
+    });
+
+    // account-1: 500,000 + 26건, account-2: 24건
+    expect(currentAmountOf(view, "여행 적금")).toBe("310만원");
+    expect(currentAmountOf(view, "비상 적금")).toBe("72만원");
+  });
+
+  it("누적액 조회만 실패하면 금액 대신 확인 불가를 보여준다", async () => {
+    mocks.failures.set("getSavingsPaidPayments", new Error("실패"));
+    const view = await setup(longSavings());
+
+    expect(currentAmountOf(view, "여행 적금")).toBe("확인 불가");
+  });
+
+  it("저장 뒤 누적액 조회만 실패하면 저장 오류로 알리지 않는다", async () => {
+    const view = await setup(longSavings());
+    mocks.failures.set("getSavingsPaidPayments", new Error("실패"));
+    togglePause(view.savings(), "적금 메뉴 열기", /^이번 달 일시정지$/);
+
+    await waitFor(() => expect(currentAmountOf(view, "여행 적금")).toBe("확인 불가"));
+    expect(mocks.alert).not.toHaveBeenCalled();
+  });
+
+  it("일시정지 뒤에는 누적액을 다시 읽는다", async () => {
+    const view = await setup(longSavings());
+    mocks.data.savingsPayments = longSavings().savingsPayments.slice(1);
+    togglePause(view.savings(), "적금 메뉴 열기", /^이번 달 일시정지$/);
+
+    await waitFor(() => expect(currentAmountOf(view, "여행 적금")).toBe("420만원"));
+  });
+
+  it("데모 모드는 API를 부르지 않는다", async () => {
+    mocks.appData.isDemoMode = true;
+    try {
+      render(<HomeClient />);
+      await waitFor(() => expect(screen.queryByText("불러오는 중")).not.toBeInTheDocument());
+      expect(mocks.calls).toEqual([]);
+    } finally {
+      mocks.appData.isDemoMode = false;
+    }
+  });
+});
+
+describe("HomeClient 오래된 정기 항목 수정", () => {
+  const createdDates = (name: string) => {
+    const call = mocks.calls.find(([callName]) => callName === name);
+    return (call?.[1] as { payment_date: string }[]).map((row) => row.payment_date);
+  };
+  const submitSavingsEdit = async (view: Awaited<ReturnType<typeof setup>>) => {
+    editTab(view.savings());
+    click(button(view.savings(), "수정 저장"));
+    await waitFor(() =>
+      expect(mocks.calls.map(([name]) => name)).toContain("getSavingsPaidPayments"),
+    );
+    expect(mocks.alert).not.toHaveBeenCalled();
+  };
+  const updatePayload = (name: string) =>
+    mocks.calls.find(([callName]) => callName === name)?.[2];
+
+  it("적금 수정은 저장된 시작일을 바꾸지 않는다", async () => {
+    const view = await setup(longSavings());
+    await submitSavingsEdit(view);
+
+    expect(updatePayload("updateSavingsAccount")).not.toHaveProperty("start_date");
+  });
+
+  it("고정지출 수정은 저장된 시작일을 바꾸지 않는다", async () => {
+    const view = await setup({
+      fixedRules: [{ ...fixedRule, start_date: "2023-01-25" }],
+      fixedPayments: monthlyRows({ fixed_expense_rule_id: "rule-1" }, "2023-01-25", 40, 30000),
+    });
+    editTab(view.fixed());
+    click(button(view.fixed(), "수정 저장"));
+    await waitFor(() =>
+      expect(mocks.calls.map(([name]) => name)).toContain("getFixedExpensePaymentsByRange"),
+    );
+
+    expect(updatePayload("updateFixedExpenseRule")).not.toHaveProperty("start_date");
+  });
+
+  it("시작 후 10년이 지난 만기 없는 적금도 조회된 첫 납입부터 10년치를 다시 만든다", async () => {
+    const view = await setup({
+      savingsAccounts: [openSavings("2010-01-15")],
+      savingsPayments: monthlyRows(savingsOwner("account-1"), "2024-01-15", 48, 100000),
+    });
+    await submitSavingsEdit(view);
+
+    const dates = createdDates("createSavingsPayments");
+    expect([dates[0], dates.at(-1)]).toEqual(["2026-03-15", "2035-03-15"]);
+  });
+
+  it("시작 후 10년이 지났고 조회된 납입이 없어도 선택 월부터 10년치를 만든다", async () => {
+    const view = await setup({
+      fixedRules: [
+        { ...fixedRule, start_date: "2010-01-25", end_date: null, has_no_end_date: true },
+      ],
+    });
+    editTab(view.fixed());
+    type(view.fixed().getByLabelText("지출 금액"), "30000");
+    click(button(view.fixed(), "수정 저장"));
+    await waitFor(() =>
+      expect(mocks.calls.map(([name]) => name)).toContain("createFixedExpensePayments"),
+    );
+
+    const dates = createdDates("createFixedExpensePayments");
+    expect([dates[0], dates.at(-1)]).toEqual(["2026-03-25", "2036-02-25"]);
+    expect(mocks.alert).not.toHaveBeenCalled();
+  });
+
+  it("조회 범위 뒤에 시작하는 만기 없는 적금은 저장된 시작일부터 10년치를 만든다", async () => {
+    const view = await setup({ savingsAccounts: [openSavings("2028-01-15")] });
+    editTab(view.savings());
+    type(view.savings().getByLabelText("납입 금액"), "100000");
+    click(button(view.savings(), "수정 저장"));
+    await waitFor(() =>
+      expect(mocks.calls.map(([name]) => name)).toContain("createSavingsPayments"),
+    );
+
+    expect(createdDates("createSavingsPayments").at(-1)).toBe("2038-01-15");
   });
 });

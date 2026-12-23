@@ -3,6 +3,7 @@ import {
   buildFixedExpenseAccounts,
   buildSavingsAccounts,
   filterAccountsForMonth,
+  sumSavingsPaidByAccount,
 } from "./recurringAccounts";
 import { encodeFixedExpenseMemo, encodeSavingsMemo } from "./utils";
 import type { Expense } from "@/types/expense";
@@ -45,6 +46,7 @@ const emptySavings = {
   expenses: [],
   storedSavingsAccounts: [],
   storedSavingsPaymentsByAccount: new Map(),
+  storedSavingsPaidTotals: new Map<string, number>(),
 };
 const emptyFixed = {
   ...base,
@@ -134,6 +136,7 @@ describe("적금 계좌 계산", () => {
     const accounts = buildSavingsAccounts({
       ...emptySavings,
       storedSavingsAccounts: [account("with", "2026-01-15"), account("none", "2026-01-01")],
+      storedSavingsPaidTotals: new Map([["with", 100]]),
       storedSavingsPaymentsByAccount: new Map([
         [
           "with",
@@ -159,6 +162,73 @@ describe("적금 계좌 계산", () => {
       monthlyPayment: 100,
       nextPaymentDate: "2026-03-15",
     });
+  });
+});
+
+describe("계좌 방식 적금 누적액", () => {
+  const account = {
+    id: "a",
+    user_id: "u",
+    name: "a",
+    monthly_amount: 500,
+    payment_day: 15,
+    start_date: "2020-01-15",
+    maturity_date: null,
+    has_no_maturity: true,
+    initial_amount: 10,
+    status: "active" as const,
+    created_at: "",
+    updated_at: "",
+  };
+  const paid = (
+    id: string,
+    owner: string,
+    date: string,
+    amount: number,
+    status: "scheduled" | "paid" | "cancelled" = "scheduled",
+    createdAt = "2026-01-01",
+  ) => ({
+    id,
+    savings_account_id: owner,
+    amount,
+    payment_date: date,
+    status,
+    created_at: createdAt,
+  });
+
+  it("계좌별로 더하고 같은 날짜는 최신 한 건만, 취소는 빼고 센다", () => {
+    const totals = sumSavingsPaidByAccount([
+      paid("1", "a", "2020-01-15", 100),
+      paid("2", "a", "2026-02-15", 200),
+      paid("3", "a", "2026-02-15", 300, "paid", "2026-02-01"),
+      paid("4", "a", "2026-03-15", 400, "cancelled"),
+      paid("5", "b", "2026-02-15", 50),
+    ]);
+
+    expect([...totals]).toEqual([
+      ["a", 400],
+      ["b", 50],
+    ]);
+  });
+
+  it("조회한 납입 목록이 아니라 누적액에 초기 금액을 더한다", () => {
+    const [result] = buildSavingsAccounts({
+      ...emptySavings,
+      storedSavingsAccounts: [account],
+      storedSavingsPaidTotals: new Map([["a", 5000]]),
+    });
+
+    expect(result.currentAmount).toBe(5010);
+  });
+
+  it("누적액을 읽지 못했으면 금액을 만들지 않는다", () => {
+    const [result] = buildSavingsAccounts({
+      ...emptySavings,
+      storedSavingsAccounts: [account],
+      storedSavingsPaidTotals: null,
+    });
+
+    expect(result.currentAmount).toBeNull();
   });
 });
 
