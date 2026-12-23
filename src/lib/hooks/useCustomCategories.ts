@@ -14,6 +14,7 @@ import {
 import { readDemoCustomCategories, writeDemoCustomCategories } from "@/lib/demo";
 import {
   CUSTOM_CATEGORY_FAVORITE_LIMIT,
+  CUSTOM_CATEGORY_FAVORITE_LIMIT_MESSAGE,
   getCustomCategoryNameError,
   removeCustomCategory,
   replaceCustomCategory,
@@ -25,10 +26,11 @@ type Options = {
   defaultOptionsByType: Record<CustomCategoryType, string[]>;
 };
 
-const favoriteLimitError = "자주 쓰는 카테고리는 유형별로 5개까지 지정할 수 있습니다.";
+const favoriteLimitError = CUSTOM_CATEGORY_FAVORITE_LIMIT_MESSAGE;
 
 const getMutationError = (cause: unknown, fallback: string) =>
-  cause instanceof Error && cause.message.toLowerCase().includes("favorite limit")
+  cause instanceof Error &&
+  (cause.message === favoriteLimitError || /favorite[ _]limit/i.test(cause.message))
     ? favoriteLimitError
     : fallback;
 

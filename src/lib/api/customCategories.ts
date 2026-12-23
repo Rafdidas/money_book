@@ -1,3 +1,4 @@
+import { requireUser, toDataError } from "@/lib/api/session";
 import { supabase } from "@/lib/supabase/client";
 
 export type CustomCategoryType =
@@ -32,15 +33,7 @@ type CustomCategoryRow = {
 export const normalizeCustomCategoryName = (name: string) =>
   name.trim().toLocaleLowerCase("en-US");
 
-const getAuthenticatedUserId = async () => {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) throw new Error("로그인이 필요합니다.");
-
-  return user.id;
-};
+const getAuthenticatedUserId = async () => (await requireUser()).id;
 
 const toCustomCategory = (row: CustomCategoryRow): CustomCategory => ({
   id: row.id,
@@ -62,7 +55,7 @@ export const getRecentCustomCategories = async (): Promise<CustomCategory[]> => 
         .order("last_used_at", { ascending: false })
         .limit(5);
 
-      if (error) throw new Error(error.message);
+      if (error) throw toDataError(error);
       return ((data ?? []) as CustomCategoryRow[]).map(toCustomCategory);
     }),
   );
@@ -89,7 +82,7 @@ export const saveCustomCategory = async (
     .select("id, entry_type, name, last_used_at")
     .single();
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 
   return toCustomCategory(data as CustomCategoryRow);
 };
@@ -102,34 +95,34 @@ export const deleteCustomCategory = async (id: string): Promise<void> => {
     .eq("id", id)
     .eq("user_id", userId);
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 };
 
 export const getCustomCategories = async (): Promise<CustomCategory[]> => {
   const userId = await getAuthenticatedUserId();
   const { data, error } = await supabase.from("user_custom_categories").select("id, entry_type, name, last_used_at, is_favorite").eq("user_id", userId).order("entry_type", { ascending: true }).order("is_favorite", { ascending: false }).order("last_used_at", { ascending: false });
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
   return ((data ?? []) as CustomCategoryRow[]).map(toCustomCategory);
 };
 
 export const createCustomCategory = async (type: CustomCategoryType, name: string): Promise<CustomCategory> => {
   const userId = await getAuthenticatedUserId();
   const { data, error } = await supabase.from("user_custom_categories").insert({ user_id: userId, entry_type: type, name: name.trim(), is_favorite: false }).select("id, entry_type, name, last_used_at, is_favorite").single();
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
   return toCustomCategory(data as CustomCategoryRow);
 };
 
 export const touchCustomCategory = async (type: CustomCategoryType, name: string): Promise<CustomCategory> => {
   const userId = await getAuthenticatedUserId();
   const { data, error } = await supabase.from("user_custom_categories").upsert({ user_id: userId, entry_type: type, name: name.trim(), last_used_at: new Date().toISOString() }, { onConflict: "user_id,entry_type,normalized_name" }).select("id, entry_type, name, last_used_at, is_favorite").single();
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
   return toCustomCategory(data as CustomCategoryRow);
 };
 
 const updateCustomCategory = async (id: string, update: Record<string, string | boolean>): Promise<CustomCategory> => {
   const userId = await getAuthenticatedUserId();
   const { data, error } = await supabase.from("user_custom_categories").update(update).eq("id", id).eq("user_id", userId).select("id, entry_type, name, last_used_at, is_favorite").single();
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
   return toCustomCategory(data as CustomCategoryRow);
 };
 

@@ -2,9 +2,10 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useState } from "react";
 
 import safe from "@/assets/img/renewal/safe.svg";
+import { useCooldown } from "@/lib/hooks/useCooldown";
 import { getResetPasswordUrl } from "@/lib/supabase/auth-url";
 import { supabase } from "@/lib/supabase/client";
 
@@ -15,17 +16,7 @@ export default function ForgotPasswordPage() {
   const [sentEmail, setSentEmail] = useState("");
   const [emailError, setEmailError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [cooldown, setCooldown] = useState(0);
-
-  useEffect(() => {
-    if (cooldown <= 0) {
-      return;
-    }
-
-    const timer = window.setTimeout(() => setCooldown(cooldown - 1), 1000);
-
-    return () => window.clearTimeout(timer);
-  }, [cooldown]);
+  const [cooldown, setCooldown] = useCooldown();
 
   const sendResetMail = async (targetEmail: string) => {
     try {

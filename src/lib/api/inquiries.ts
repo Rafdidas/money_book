@@ -1,26 +1,17 @@
+import { requireUser, toDataError } from "@/lib/api/session";
 import { supabase } from "@/lib/supabase/client";
 import { getInquiryNotificationFilter } from "@/lib/inquiryMenu";
 import type { Inquiry, ProfileRole } from "@/types/inquiry";
 
-const getCurrentUser = async () => {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) throw new Error("로그인이 필요합니다.");
-
-  return user;
-};
-
 export const getCurrentProfileRole = async (): Promise<ProfileRole> => {
-  const user = await getCurrentUser();
+  const user = await requireUser();
   const { data, error } = await supabase
     .from("profiles")
     .select("role")
     .eq("id", user.id)
     .single();
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 
   return data.role as ProfileRole;
 };
@@ -29,7 +20,7 @@ export const getInquiryMenuNotification = async (): Promise<{
   role: ProfileRole;
   count: number;
 }> => {
-  const user = await getCurrentUser();
+  const user = await requireUser();
   const role = await getCurrentProfileRole();
   const filter = getInquiryNotificationFilter(role, user.id);
 
@@ -43,7 +34,7 @@ export const getInquiryMenuNotification = async (): Promise<{
 
   const { count, error } = await query;
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 
   return { role, count: count ?? 0 };
 };
@@ -75,7 +66,7 @@ export const getInquiries = async (
 
   const { data, error } = await query.range(0, safePageSize);
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 
   const items = ((data || []) as Inquiry[]).slice(0, safePageSize);
   const hasMore = (data || []).length > safePageSize;
@@ -92,7 +83,7 @@ export const getInquiries = async (
 };
 
 export const createInquiry = async (payload: { title: string; content: string }) => {
-  const user = await getCurrentUser();
+  const user = await requireUser();
   const { data, error } = await supabase
     .from("inquiries")
     .insert({
@@ -104,7 +95,7 @@ export const createInquiry = async (payload: { title: string; content: string })
     .select()
     .single();
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 
   return data as Inquiry;
 };
@@ -113,7 +104,7 @@ export const answerInquiry = async (
   inquiryId: string,
   payload: { answerTitle: string; answerContent: string },
 ) => {
-  const user = await getCurrentUser();
+  const user = await requireUser();
   const { data, error } = await supabase
     .from("inquiries")
     .update({
@@ -128,7 +119,7 @@ export const answerInquiry = async (
     .select()
     .single();
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 
   return data as Inquiry;
 };
@@ -138,5 +129,5 @@ export const markInquiryAnswerAsRead = async (inquiryId: string) => {
     p_inquiry_id: inquiryId,
   });
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 };

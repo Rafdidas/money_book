@@ -1,3 +1,4 @@
+import { requireUser, toDataError, verifySession } from "@/lib/api/session";
 import { supabase } from "@/lib/supabase/client";
 
 export type AccountOverview = {
@@ -11,19 +12,6 @@ export type AccountOverview = {
   ageConfirmedAt: string | null;
 };
 
-const requireUser = async () => {
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
-
-  if (error || !user) {
-    throw new Error("로그인이 필요합니다.");
-  }
-
-  return user;
-};
-
 export const getAccountOverview = async (): Promise<AccountOverview> => {
   const user = await requireUser();
 
@@ -34,7 +22,7 @@ export const getAccountOverview = async (): Promise<AccountOverview> => {
     .maybeSingle();
 
   if (error) {
-    throw error;
+    throw toDataError(error);
   }
 
   return {
@@ -118,8 +106,22 @@ export const deleteAccount = async ({ password }: { password: string }) => {
   });
 
   if (response.status === 403) {
-    throw new Error("비밀번호가 올바르지 않습니다.");
+    // 403은 틀린 비밀번호와 출처 거절 두 가지라 code로 구분한다.
+    let code: unknown;
+    try {
+      code = ((await response.json()) as { code?: unknown }).code;
+    } catch {
+      // 본문이 없으면 기존처럼 비밀번호 오류로 안내한다.
+    }
+
+    throw new Error(
+      code === "CROSS_ORIGIN"
+        ? "요청을 확인하지 못했습니다. 페이지를 새로고침한 뒤 다시 시도해주세요."
+        : "비밀번호가 올바르지 않습니다.",
+    );
   }
+
+  if (response.status === 401) await verifySession();
 
   if (!response.ok) {
     throw new Error("탈퇴 처리에 실패했습니다. 잠시 후 다시 시도해주세요.");

@@ -184,7 +184,7 @@ export default function SideMenu({
 
     if (error) {
       setIsLoggingOut(false);
-      alert(`로그아웃 실패: ${error.message}`);
+      alert("로그아웃하지 못했습니다. 잠시 후 다시 시도해주세요.");
       return;
     }
 

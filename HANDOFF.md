@@ -1,3 +1,26 @@
+# 2026-12-23 보안 개선 2단계: API 요청 검사, 오류 문구, 세션 만료, 가입 메일 인증
+
+**변경:** `security/stage-1-baseline`에서 이어서 작업(커밋·푸시·배포 안 함). DB 마이그레이션, CSP 강제, 컴포넌트 분리, 새 의존성 없음.
+
+- 탈퇴와 종가 API에 같은 출처 검사(403 `CROSS_ORIGIN`, 세션 조회 전), JSON 전용(415), 실제 읽은 바이트 상한(413), JSON 객체 검사(400)를 추가(`src/lib/security/request-guard.ts`).
+- 종가 API는 고정 문구와 `code`(`NOT_FOUND`, `UPSTREAM_ERROR`)만 응답. 로그는 오류 이름과 code만. FSC 8초·KIS 종목 파일 15초 타임아웃. "결과 없음"만 10분 실패 캐시, 성공·실패 캐시 각 500개 상한.
+- CSP 보고는 이 앱 문서와 알려진 지시어만 저장. 16KB 초과는 끝까지 읽지 않음. 인스턴스별 분당 60건, 1분 중복 제거.
+- 데이터 계층은 Supabase 원문 대신 안전한 한국어 문구를 던지고 `code`를 보존. 세션이 없거나 거절된 경우에만 `/app`에서 로그인으로 한 번 이동(`src/lib/api/session.ts`). 네트워크 오류는 `providers.tsx`에서도 로그아웃으로 보지 않음. 로그아웃·인증 콜백·회원가입의 원문 노출 제거.
+- 가입 결과에 session이 없으면 메일 확인 안내와 재발송(60초), 로그인의 `email_not_confirmed` 안내와 재발송. 콜백은 SDK가 코드를 먼저 교환한 경우에도 앱으로 진입.
+- 서버 전용 모듈에 `server-only` 추가(Vitest는 `vitest.config.mts` alias).
+- `next.config.ts`에 `agentRules: false`, `experimental.agentUpgrade: false`. `agentRules: false`는 관리 블록을 삭제하므로 **`AGENTS.md`의 `BEGIN/END:nextjs-agent-rules` 마커 주석 두 줄을 제거**(본문은 그대로).
+- 함께 고친 기존 문제: DB의 `custom_category_favorite_limit`을 화면이 인식하지 못하던 것. 저축·투자 E2E의 선택자를 `tab`으로 수정.
+- 계약 변경에 맞춰 고친 기존 테스트: `customCategories.test.ts`의 원문 오류 3건은 안전한 문구와 원본 `cause` 확인으로 바꾸고, API 라우트 테스트의 요청에는 Origin·Host·Content-Type을 추가.
+
+**검증:** `npx eslint src next.config.ts` 오류 0, 경고 11. `npx tsc --noEmit` 통과. vitest(`--no-experimental-webstorage`, `.claude/**` 제외) 399/399. `npm audit --omit=dev` 0건. 더미 값으로 `npm run build` 통과. 임시 폴더에 설치한 Chromium으로 E2E 34/34(데스크톱·모바일). 첫 전체 실행은 31/34였고(개발 서버 `Compiling...`이 `role="status"`와 겹친 1건, 대시보드 제목 대기 시간 초과 2건) 재실행부터 통과. 가입 안내·미인증 로그인 화면은 Supabase 응답을 가로채 스크린샷으로 확인. E2E 전후 `AGENTS.md` 동일. 실제 Supabase, 메일 발송, 배포 환경은 확인하지 않았습니다.
+
+**남은 일 (운영, 순서대로):**
+1. 커스텀 SMTP 연결.
+2. 가입 인증 메일 템플릿 적용(Redirect URL에 `/auth/callback` 포함 확인).
+3. 이 코드를 배포한 뒤 Confirm email 켜기.
+
+그 밖: `src/proxy.ts`는 인증 서버 확인 실패도 비로그인으로 보고 로그인으로 보냅니다. `NEXT_PUBLIC_SITE_URL`이 설정된 미리보기 배포에서는 인증 링크가 운영 주소로 가서 PKCE 교환이 실패합니다. CSP 저장 상한은 DB에서도 필요합니다(3단계). 비로그인 종목 검색과 탈퇴 비밀번호 확인에는 별도 요청 제한이 없습니다.
+
 # 2026-12-23 보안 개선 1단계: Next 16.5.3, lock 정리, CI
 
 **변경:** `security/stage-1-baseline` 브랜치(커밋·푸시·배포 안 함). `next`와 `eslint-config-next`를 16.5.3으로 올렸고, 전이 의존성 `sharp` 0.35.6, `postcss` 8.5.23, `nanoid` 3.3.20, `immutable` 5.2.1, `source-map-js` 1.3.0, `baseline-browser-mapping` 2.11.46으로 올렸습니다. `package-lock.json`에 빠져 있던 `@emnapi/core`·`@emnapi/runtime` 1.11.1을 채웠습니다. CRLF 체크아웃에서 실패하던 `rate-limit-migration.test.ts`와 `login/page.test.tsx`, `demo.test.ts`의 타입 오류를 고쳤습니다(마이그레이션 SQL은 그대로). `.github/workflows/ci.yml`을 추가했습니다(audit, lint, typecheck, test, build, Node 24). `eslint-plugin-react-hooks` 7.1.1이 기존 코드에서 새로 잡는 `set-state-in-effect` 11건은 해당 5개 파일만 경고로 낮췄습니다(`eslint.config.mjs`).

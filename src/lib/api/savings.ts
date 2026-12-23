@@ -1,3 +1,4 @@
+import { requireUser, toDataError } from "@/lib/api/session";
 import { supabase } from "@/lib/supabase/client";
 import type {
   PaymentStatus,
@@ -31,15 +32,7 @@ type SavingsPaymentUpdatePayload = Partial<
   Pick<SavingsPayment, "amount" | "payment_date" | "status" | "paid_at">
 >;
 
-const getCurrentUserId = async () => {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) throw new Error("로그인이 필요합니다.");
-
-  return user.id;
-};
+const getCurrentUserId = async () => (await requireUser()).id;
 
 export const createSavingsAccount = async (payload: SavingsAccountPayload) => {
   const userId = await getCurrentUserId();
@@ -53,7 +46,7 @@ export const createSavingsAccount = async (payload: SavingsAccountPayload) => {
     .select()
     .single();
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 
   return data as SavingsAccount;
 };
@@ -75,7 +68,7 @@ export const createSavingsPayments = async (payloads: SavingsPaymentPayload[]) =
     )
     .select();
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 
   return (data || []) as SavingsPayment[];
 };
@@ -89,7 +82,7 @@ export const getSavingsAccounts = async () => {
     .eq("user_id", userId)
     .order("created_at", { ascending: false });
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 
   return (data || []) as SavingsAccount[];
 };
@@ -115,7 +108,7 @@ export const getSavingsPaymentsByRange = async (
 
   const { data, error } = await query;
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 
   return (data || []) as SavingsPayment[];
 };
@@ -134,7 +127,7 @@ export const updateSavingsAccount = async (
     .select()
     .single();
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 
   return data as SavingsAccount;
 };
@@ -154,7 +147,7 @@ export const updateSavingsPayments = async (
     .eq("user_id", userId)
     .select();
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 
   return (data || []) as SavingsPayment[];
 };
@@ -173,7 +166,7 @@ export const cancelFutureSavingsPayments = async (
     .gte("payment_date", fromDate)
     .select();
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 
   return (data || []) as SavingsPayment[];
 };
@@ -187,5 +180,5 @@ export const deleteSavingsAccount = async (id: string) => {
     .eq("id", id)
     .eq("user_id", userId);
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 };

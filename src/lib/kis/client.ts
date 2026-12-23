@@ -1,3 +1,5 @@
+import "server-only";
+
 import { inflateRawSync } from "node:zlib";
 import type { StockSearchItem } from "@/types/stock";
 import { normalizeStockSearchText } from "@/utils/stock";
@@ -16,6 +18,7 @@ type StockSearchEntry = {
 };
 
 const STOCK_MASTER_TTL = 1000 * 60 * 60 * 12;
+const FETCH_TIMEOUT_MS = 15_000;
 const MASTER_FILES = [
   {
     market: "KOSPI",
@@ -88,6 +91,7 @@ const loadStockMaster = async () => {
     MASTER_FILES.map(async (file) => {
       const response = await fetch(file.url, {
         next: { revalidate: STOCK_MASTER_TTL / 1000 },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
       if (!response.ok) {
         throw new Error(`${file.market} 종목 정보를 가져오지 못했습니다.`);

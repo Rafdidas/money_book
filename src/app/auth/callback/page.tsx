@@ -3,44 +3,59 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
+import { disableDemoMode } from "@/lib/demo";
 import { discardAuthHash } from "@/lib/supabase/auth-url";
 import { supabase } from "@/lib/supabase/client";
 
 function AuthCallbackContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  // SDK가 초기화하면서 코드를 소비하고 주소에서 지울 수 있어 처음 값을 붙잡아 둔다.
+  const [code] = useState(() => searchParams.get("code"));
   const [errorMessage, setErrorMessage] = useState("");
 
   useEffect(() => {
-    const code = searchParams.get("code");
-
     let isCancelled = false;
 
-    const confirmEmail = async () => {
+    const hasSession = async () => {
       try {
-        if (!code) {
-          // 해시 토큰은 세션으로 쓰지 않는다. 이 브라우저가 시작한 흐름이 아니다.
-          discardAuthHash();
-          setErrorMessage("인증 코드가 없거나 만료된 링크입니다.");
-          return;
-        }
-
-        const { error } = await supabase.auth.exchangeCodeForSession(code);
-
-        if (isCancelled) return;
-
-        if (error) {
-          setErrorMessage(error.message);
-          return;
-        }
-
-        router.replace("/app");
-      } catch (error) {
-        if (isCancelled) return;
-        setErrorMessage(
-          error instanceof Error ? error.message : "인증 처리 중 오류가 발생했습니다.",
-        );
+        return Boolean((await supabase.auth.getSession()).data.session);
+      } catch {
+        return false;
       }
+    };
+
+    const confirmEmail = async () => {
+      let failure = "이메일 인증 링크를 확인하지 못했습니다.";
+
+      if (!code) {
+        // 해시 토큰은 세션으로 쓰지 않는다. 이 브라우저가 시작한 흐름이 아니다.
+        discardAuthHash();
+        failure = "인증 코드가 없거나 만료된 링크입니다.";
+      }
+
+      let exchanged = false;
+      if (code) {
+        try {
+          exchanged = !(await supabase.auth.exchangeCodeForSession(code)).error;
+        } catch {
+          // 아래에서 세션을 확인한다.
+        }
+      }
+
+      // detectSessionInUrl이 켜져 있어 SDK가 먼저 교환하면 여기서는 실패한다.
+      // 세션이 있으면 로그인은 끝난 것이다.
+      const isSignedIn = exchanged || (await hasSession());
+
+      if (isCancelled) return;
+
+      if (!isSignedIn) {
+        setErrorMessage(failure);
+        return;
+      }
+
+      disableDemoMode();
+      router.replace("/app");
     };
 
     confirmEmail();
@@ -48,7 +63,7 @@ function AuthCallbackContent() {
     return () => {
       isCancelled = true;
     };
-  }, [router, searchParams]);
+  }, [code, router]);
 
   return (
     <div className="auth-page">
@@ -74,7 +89,13 @@ function AuthCallbackContent() {
 
               {errorMessage ? (
                 <>
-                  <p className="error-text label--md">{errorMessage}</p>
+                  <div role="alert">
+                    <p className="error-text label--md">{errorMessage}</p>
+                    <p className="auth-lead">
+                      가입할 때 사용한 브라우저에서 링크를 열어야 할 수 있습니다. 이메일 인증은 이미
+                      완료되었을 수 있으니 로그인해 보세요.
+                    </p>
+                  </div>
                   <Link
                     href="/auth/login"
                     className="button button--primary button--lg button--full"

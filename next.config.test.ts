@@ -33,3 +33,10 @@ describe("security headers", () => {
     expect(hsts).toMatch(/max-age=\d{7,}/);
   });
 });
+
+describe("agent file generation", () => {
+  it("keeps next dev from rewriting AGENTS.md", () => {
+    expect(nextConfig.agentRules).toBe(false);
+    expect(nextConfig.experimental?.agentUpgrade).toBe(false);
+  });
+});

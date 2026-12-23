@@ -225,6 +225,11 @@
   font-size: 14.5px;
 }
 
+.auth-subtitle a {
+  font-size: inherit;
+  text-decoration: underline;
+}
+
 .auth-subtitle--signup {
   margin-bottom: 26px;
 }

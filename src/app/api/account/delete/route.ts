@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { CROSS_ORIGIN_FAILURE, isSameOriginRequest, readJsonObject } from "@/lib/security/request-guard";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { verifyPassword } from "@/lib/supabase/verify-password";
@@ -7,8 +8,15 @@ import { verifyPassword } from "@/lib/supabase/verify-password";
 export const runtime = "nodejs";
 
 const MAX_PASSWORD_LENGTH = 1024;
+const MAX_BODY_BYTES = 8 * 1024;
 
 export async function POST(request: Request) {
+  // 다른 사이트가 사용자의 쿠키로 탈퇴를 요청하지 못하게 세션을 읽기 전에 거절한다.
+  if (!isSameOriginRequest(request.headers, process.env.NEXT_PUBLIC_SITE_URL)) {
+    const { status, code, message } = CROSS_ORIGIN_FAILURE;
+    return NextResponse.json({ error: message, code }, { status });
+  }
+
   const supabase = await createClient();
 
   const {
@@ -23,9 +31,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "로그인이 필요합니다." }, { status: 401 });
   }
 
-  const body: unknown = await request.json().catch(() => null);
-  const password =
-    typeof body === "object" && body !== null && "password" in body ? body.password : null;
+  const parsed = await readJsonObject(request, MAX_BODY_BYTES);
+  if (!parsed.ok) {
+    return NextResponse.json({ error: parsed.message, code: parsed.code }, { status: parsed.status });
+  }
+  const { password } = parsed.body;
 
   if (typeof password !== "string" || !password || password.length > MAX_PASSWORD_LENGTH) {
     return NextResponse.json({ error: "비밀번호를 입력해주세요." }, { status: 400 });
@@ -34,7 +44,10 @@ export async function POST(request: Request) {
   // 화면의 비밀번호 확인은 우회할 수 있으므로 서버가 세션 사용자의 이메일로 다시 확인한다.
   // 세션 쿠키만 가진 사람이 비밀번호 없이 계정을 지우지 못하게 하려는 단계다.
   if (!user.email || !(await verifyPassword(user.email, password))) {
-    return NextResponse.json({ error: "비밀번호가 올바르지 않습니다." }, { status: 403 });
+    return NextResponse.json(
+      { error: "비밀번호가 올바르지 않습니다.", code: "INVALID_PASSWORD" },
+      { status: 403 },
+    );
   }
 
   const service = createServiceClient();

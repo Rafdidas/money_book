@@ -1,3 +1,4 @@
+import { requireUser, toDataError } from "@/lib/api/session";
 import { supabase } from "@/lib/supabase/client";
 import type {
   InvestmentAccountLimits,
@@ -22,14 +23,7 @@ type InvestmentStockRow = {
   created_at: string;
 };
 
-const getCurrentUserId = async () => {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) throw new Error("로그인이 필요합니다.");
-  return user.id;
-};
+const getCurrentUserId = async () => (await requireUser()).id;
 
 const toInvestmentStock = (row: InvestmentStockRow): InvestmentStock => ({
   id: row.id,
@@ -66,7 +60,7 @@ export const getInvestmentStocks = async () => {
     .order("purchase_date", { ascending: false, nullsFirst: false })
     .order("created_at", { ascending: false });
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
   return ((data || []) as InvestmentStockRow[]).map(toInvestmentStock);
 };
 
@@ -78,7 +72,7 @@ export const createInvestmentStock = async (payload: InvestmentStockPayload) => 
     .select()
     .single();
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
   return toInvestmentStock(data as InvestmentStockRow);
 };
 
@@ -90,7 +84,7 @@ export const createInvestmentStocks = async (payloads: InvestmentStockPayload[])
     .insert(payloads.map((payload) => ({ user_id: userId, ...toInvestmentStockRow(payload) })))
     .select();
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
   return ((data || []) as InvestmentStockRow[]).map(toInvestmentStock);
 };
 
@@ -107,7 +101,7 @@ export const updateInvestmentStock = async (
     .select()
     .single();
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
   return toInvestmentStock(data as InvestmentStockRow);
 };
 
@@ -119,7 +113,7 @@ export const deleteInvestmentStock = async (id: string) => {
     .eq("id", id)
     .eq("user_id", userId);
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 };
 
 export const getInvestmentAccountLimits = async (
@@ -132,7 +126,7 @@ export const getInvestmentAccountLimits = async (
     .eq("user_id", userId)
     .eq("year", year);
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 
   return (data || []).reduce<InvestmentAccountLimits>(
     (limits, row) => {
@@ -156,5 +150,5 @@ export const upsertInvestmentAccountLimit = async (
       { onConflict: "user_id,year,account_type" },
     );
 
-  if (error) throw new Error(error.message);
+  if (error) throw toDataError(error);
 };

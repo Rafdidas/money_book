@@ -1,3 +1,4 @@
+import { describeError } from "@/lib/errorLog";
 import { searchKisStocks } from "@/lib/kis/client";
 
 export const runtime = "nodejs";
@@ -18,7 +19,7 @@ export async function GET(request: Request) {
       items: await searchKisStocks(query),
     });
   } catch (error) {
-    console.error("stock-search-failed", error);
+    console.error("stock-search-failed", describeError(error));
     return Response.json(
       { message: "잠시 후 다시 시도해주세요." },
       { status: 500 },

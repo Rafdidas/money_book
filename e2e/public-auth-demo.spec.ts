@@ -56,7 +56,7 @@ test("직접입력 저축·투자를 새로고침 후에도 구분하고 추천 
 
   const form = page.locator(".main-overview--form-card");
   const addCustomEntry = async (type: "저축" | "투자", category: string) => {
-    await form.getByRole("button", { name: type, exact: true }).click();
+    await form.getByRole("tab", { name: type, exact: true }).click();
     await form.getByLabel("카테고리").selectOption({ label: "직접 입력" });
     await form
       .getByRole("textbox", { name: "직접입력 카테고리", exact: true })
@@ -79,7 +79,7 @@ test("직접입력 저축·투자를 새로고침 후에도 구분하고 추천 
   await addCustomEntry("저축", "여행 준비금");
   await addCustomEntry("투자", "미래 자산");
 
-  await form.getByRole("button", { name: "저축", exact: true }).click();
+  await form.getByRole("tab", { name: "저축", exact: true }).click();
   await form.getByLabel("카테고리").selectOption({ label: "직접 입력" });
   await form.getByRole("button", { name: "여행 준비금", exact: true }).click();
   await expect(
@@ -123,8 +123,8 @@ test("직접입력 저축·투자를 새로고침 후에도 구분하고 추천 
   });
 
   await form.getByRole("tab", { name: "수정" }).click();
-  await form.getByRole("button", { name: "저축", exact: true }).click();
+  await form.getByRole("tab", { name: "저축", exact: true }).click();
   await expect(form.getByLabel("이번 달 수정할 직접 입력 내역")).toContainText("여행 준비금");
-  await form.getByRole("button", { name: "투자", exact: true }).click();
+  await form.getByRole("tab", { name: "투자", exact: true }).click();
   await expect(form.getByLabel("이번 달 수정할 직접 입력 내역")).toContainText("미래 자산");
 });

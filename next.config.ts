@@ -16,6 +16,9 @@ const cspReportOnly = [
 ].join("; ");
 
 const nextConfig: NextConfig = {
+  // `next dev`가 AGENTS.md의 안내 문단을 지우거나 블록을 덧붙이지 않게 한다.
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   async headers() {
     return [
       {
