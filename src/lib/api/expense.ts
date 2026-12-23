@@ -1,6 +1,7 @@
+import { fetchAllRows } from "@/lib/api/pagination";
 import { requireUser, toDataError } from "@/lib/api/session";
 import { supabase } from '../supabase/client';
-import type { ExpenseEntryType } from '@/types/expense';
+import type { Expense, ExpenseEntryType } from '@/types/expense';
 
 export type ExpensePayload = {
   amount: number;
@@ -64,15 +65,15 @@ export const getExpenses = async (userId?: string) => {
     resolvedUserId = (await requireUser()).id;
   }
 
-  const { data, error } = await supabase
-    .from('expenses')
-    .select('*')
-    .eq('user_id', resolvedUserId)
-    .order('date', { ascending: false });
-
-  if (error) throw toDataError(error);
-
-  return data;
+  return fetchAllRows<Expense>((start, end, count) =>
+    supabase
+      .from('expenses')
+      .select('*', { count })
+      .eq('user_id', resolvedUserId)
+      .order('date', { ascending: false })
+      .order('id', { ascending: true })
+      .range(start, end),
+  );
 };
 
 export const getExpensesByYear = async (year: number, userId?: string) => {
@@ -85,17 +86,17 @@ export const getExpensesByYear = async (year: number, userId?: string) => {
   const from = `${year}-01-01`;
   const to = `${year}-12-31`;
 
-  const { data, error } = await supabase
-    .from('expenses')
-    .select('*')
-    .eq('user_id', resolvedUserId)
-    .gte('date', from)
-    .lte('date', to)
-    .order('date', { ascending: false });
-
-  if (error) throw toDataError(error);
-
-  return data;
+  return fetchAllRows<Expense>((start, end, count) =>
+    supabase
+      .from('expenses')
+      .select('*', { count })
+      .eq('user_id', resolvedUserId)
+      .gte('date', from)
+      .lte('date', to)
+      .order('date', { ascending: false })
+      .order('id', { ascending: true })
+      .range(start, end),
+  );
 };
 
 export const getExpensesByRange = async (
@@ -109,17 +110,17 @@ export const getExpensesByRange = async (
     resolvedUserId = (await requireUser()).id;
   }
 
-  const { data, error } = await supabase
-    .from('expenses')
-    .select('*')
-    .eq('user_id', resolvedUserId)
-    .gte('date', from)
-    .lte('date', to)
-    .order('date', { ascending: false });
-
-  if (error) throw toDataError(error);
-
-  return data;
+  return fetchAllRows<Expense>((start, end, count) =>
+    supabase
+      .from('expenses')
+      .select('*', { count })
+      .eq('user_id', resolvedUserId)
+      .gte('date', from)
+      .lte('date', to)
+      .order('date', { ascending: false })
+      .order('id', { ascending: true })
+      .range(start, end),
+  );
 };
 
 export const deleteExpense = async (id: string) => {

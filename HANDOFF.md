@@ -1,3 +1,15 @@
+# 2026-12-23 목록 조회 1,000건 잘림 수정
+
+**변경:** `fix/paginate-range-queries` 브랜치. 새 의존성, DB·화면 변경 없음.
+
+- `src/lib/api/pagination.ts`의 `fetchAllRows`로 1,000건씩 나눠 읽기. 정확한 건수는 첫 페이지에서만 요청해 1,000건 이하는 요청 1번. 서버 상한이 더 작아도 끝까지 읽음.
+- 적용: `getSavingsPaymentsByRange`, `getFixedExpensePaymentsByRange`, `getExpenses`, `getExpensesByYear`, `getExpensesByRange`, `getSavingsPaidPayments`(기존 반복문 대체). 정렬 마지막에 `id` 추가.
+- 페이지 사이에 행이 추가되면 id로 중복 제거, 삭제로 범위를 벗어난 416(PGRST103)은 목록의 끝으로 처리. 중간 페이지 오류는 전체 실패.
+
+**검증:** 새 테스트가 수정 전 코드에서 실패(86건 중 66건)하는 것을 확인. `npx eslint src next.config.ts e2e` 오류 0, 경고 11. `npx tsc --noEmit` 통과. vitest(`--no-experimental-webstorage`, `.claude/**` 제외) 608/608. 더미 Supabase 값의 `npm run build`와 `next start`에서 전체 E2E 54/54. 로컬 PostgREST v16.8(행 상한 1,000과 500)에서 2,500건을 빠짐·중복 없이 읽고 416 처리도 확인. 운영 Supabase와 로그인 상태의 화면은 확인하지 않았습니다.
+
+**남은 일:** 페이지 사이에 삭제가 있으면 그 수만큼 행이 빠질 수 있음(다시 읽으면 해결). ID 목록을 `.in()`으로 보내는 일괄 삭제·수정은 선택이 수백 건이면 URL 길이 제한에 걸릴 수 있어 별도 확인 필요.
+
 # 2026-12-23 적금 누적액과 정기 항목 시작일 수정
 
 **변경:** `fix/recurring-start-date-and-total` 브랜치. 새 의존성, DB 변경 없음.

@@ -1,3 +1,4 @@
+import { fetchAllRows } from "@/lib/api/pagination";
 import { requireUser, toDataError } from "@/lib/api/session";
 import { supabase } from "@/lib/supabase/client";
 import type {
@@ -95,56 +96,44 @@ export const getSavingsPaymentsByRange = async (
 ) => {
   const userId = await getCurrentUserId();
 
-  let query = supabase
-    .from("savings_payments")
-    .select("*")
-    .eq("user_id", userId)
-    .gte("payment_date", from)
-    .lte("payment_date", to)
-    .order("payment_date", { ascending: false });
+  return fetchAllRows<SavingsPayment>((start, end, count) => {
+    let query = supabase
+      .from("savings_payments")
+      .select("*", { count })
+      .eq("user_id", userId)
+      .gte("payment_date", from)
+      .lte("payment_date", to)
+      .order("payment_date", { ascending: false })
+      .order("id", { ascending: true });
 
-  if (!options.includeCancelled) {
-    query = query.neq("status", "cancelled");
-  }
+    if (!options.includeCancelled) {
+      query = query.neq("status", "cancelled");
+    }
 
-  const { data, error } = await query;
-
-  if (error) throw toDataError(error);
-
-  return (data || []) as SavingsPayment[];
+    return query.range(start, end);
+  });
 };
-
-const PAID_PAGE_SIZE = 1000;
 
 export type SavingsPaidPayment = Pick<
   SavingsPayment,
   "id" | "savings_account_id" | "amount" | "payment_date" | "status" | "created_at"
 >;
 
-// 누적액 계산용. 요청당 행 수 상한이 있어 전체 건수만큼 나눠 읽는다.
+// 누적액 계산용.
 export const getSavingsPaidPayments = async (to: string) => {
   const userId = await getCurrentUserId();
-  const rows: SavingsPaidPayment[] = [];
 
-  while (true) {
-    const { data, error, count } = await supabase
+  return fetchAllRows<SavingsPaidPayment>((start, end, count) =>
+    supabase
       .from("savings_payments")
-      .select("id, savings_account_id, amount, payment_date, status, created_at", {
-        count: "exact",
-      })
+      .select("id, savings_account_id, amount, payment_date, status, created_at", { count })
       .eq("user_id", userId)
       .neq("status", "cancelled")
       .lte("payment_date", to)
       .order("payment_date", { ascending: true })
       .order("id", { ascending: true })
-      .range(rows.length, rows.length + PAID_PAGE_SIZE - 1);
-
-    if (error) throw toDataError(error);
-
-    const page = (data || []) as SavingsPaidPayment[];
-    rows.push(...page);
-    if (!page.length || (count !== null && rows.length >= count)) return rows;
-  }
+      .range(start, end),
+  );
 };
 
 export const updateSavingsAccount = async (
